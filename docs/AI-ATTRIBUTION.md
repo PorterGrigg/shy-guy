@@ -1,0 +1,162 @@
+# AI attribution and workflow log
+
+This log records AI-assisted work, meaningful project decisions, and commands used to build or upload the Teensy project. Entries distinguish proposed commands from commands that were actually run.
+
+## 2026-12-04 — Project workflow setup
+
+- **AI assistance:** Drafted the initial repository workflow instructions and attribution log structure at the user's request.
+- **Files created:** `AGENTS.md`, `AI-ATTRIBUTION.md`.
+- **Project details confirmed:** Intended target is a Teensy controlling four servo-driven joints for obstacle avoidance. The existing control code is in Python and is expected to be translated.
+- **Details still to confirm:** Teensy model, servo models and pulse limits, obstacle sensor(s), power arrangement, and build/upload toolchain.
+- **Commands run:** None. The PlatformIO commands in `AGENTS.md` are examples only; no board configuration, build, upload, or hardware test has been performed.
+- **Review and verification:** Documentation reflects the project information shared so far. Hardware-specific instructions remain intentionally unspecified pending confirmed parts.
+
+## Command history
+
+Add entries for commands actually run. Include the exact command, purpose, and result; label example or proposed commands clearly so they are not mistaken for executed commands.
+
+## 2026-12-04 — Inspect Python planner and confirm inputs
+
+- **User-provided details:** Teensy 4.1; four Smraza SG90 9g micro servos marked S51; no onboard sensors; the user supplies goal position and object position/radius, with the object as the obstacle.
+- **AI assistance:** Reviewed `previous code/submission.py`, `kinematics.py`, `dynamics.py`, and the supplied `Robot_Code.zip` file list. The first inventory missed `previous code/exam_robot.py`; a later recursive search found it. It defines the planner's four-revolute-joint DH table. The hard-coded obstacle-link geometry still needs comparison against that model.
+- **Files updated:** `docs/AGENTS.md`, `docs/UPLOAD-WORKFLOW.md`, `docs/PYTHON-TO-TEENSY-STAGES.md`.
+- **Commands run:** `Get-ChildItem` and `rg --files` to inventory source; `Get-Content` and `Select-String` to inspect Python code; PowerShell ZIP listing to check archive contents. These were host-side inspection commands. No firmware build, upload, or hardware test was performed.
+- **Next inputs needed:** Confirm physical length units, coordinate entry method, initial/home joint pose, servo supply and wiring, and pin/calibration details.
+
+## 2026-12-04 — Add the supplied arm model to firmware
+
+- **AI assistance:** Transcribed the four DH rows from `previous code/exam_robot.py` into a fixed-size Teensy model header and displayed its nominal reach over serial. The model remains diagnostic only; servo motion is disabled pending confirmation that the file's meter label matches the physical robot.
+- **Files created:** `firmware/src/robot_model.h`.
+- **Files updated:** `firmware/src/main.cpp`, `docs/AGENTS.md`, `docs/PYTHON-TO-TEENSY-STAGES.md`.
+- **Commands run:** Read `previous code/exam_robot.py` and reviewed firmware/documentation files. No firmware build, upload, or hardware test was performed.
+
+## 2026-12-04 — Start Teensy firmware scaffold
+
+- **AI assistance:** Created a PlatformIO Teensy 4.1 project scaffold and a fixed-size C++ port of the Python standard-DH transform, forward kinematics, reach estimate, and position-only geometric Jacobian.
+- **Files created:** `firmware/platformio.ini`, `firmware/src/main.cpp`, `firmware/src/kinematics.h`.
+- **Scope of scaffold:** The serial startup message is diagnostic only. No servo pins, input protocol, DH model, planner, or motion commands are configured, so the firmware does not move the robot.
+- **Commands run:** File read-back only. No PlatformIO build, test, upload, or hardware motion was performed.
+- **Correction:** The arm model was found in `previous code/exam_robot.py` after this entry was drafted and is transcribed in `firmware/src/robot_model.h`. The remaining inputs are the coordinate entry convention, initial/home pose, servo supply and wiring, and pin/calibration details.
+
+## 2026-12-04 — Confirm physical model scale
+
+- **User-provided detail:** A DH length value of 4 corresponds to 160 mm and a value of 2 corresponds to 80 mm, establishing 40 mm per planner length unit.
+- **AI assistance:** Corrected the firmware model comment and added millimeter-to-planner-unit conversion helpers. The original Python comment describing the DH lengths as meters is inconsistent with the confirmed physical scale.
+- **Files updated:** `firmware/src/robot_model.h`, `firmware/src/main.cpp`, `docs/PYTHON-TO-TEENSY-STAGES.md`.
+- **Next inputs needed:** Coordinate entry method and units, initial/home joint pose, servo supply and wiring, and pin/calibration details.
+
+## 2026-12-04 — Port the obstacle-avoidance planner
+
+- **AI assistance:** Added a fixed-size C++ planner that follows `compute_robot_path`: damped Jacobian attraction, the existing sampled repulsion calculation for the last two arm segments, `pi/200` per-joint update cap, 5001-iteration limit, and path-state storage. The planner uses the 40 mm model unit and the supplied DH model.
+- **Files created:** `firmware/src/planner.h`.
+- **Limitations recorded:** The port retains the Python planner's hard-coded intermediate obstacle Jacobians and its coverage of only the final two segments. It has not been compared numerically with Python and is not called by `main.cpp`; servo motion remains disabled.
+- **Commands run:** Source/documentation read-back only. No build, test, upload, or hardware motion was performed.
+
+## 2026-12-04 — Separate demo, planning, and servo modules
+
+- **AI assistance:** Added a three-state demo scenario table, a debounced button state machine, a scenario-to-joint-planner wrapper, and a separate Servo-library output module with joint-angle/pulse calibration bounds. Connected these modules through `main.cpp`.
+- **Demo data:** The first state uses the Python sample converted to millimeters. The other two states remain disabled until their goal/object/radius values are provided.
+- **Hardware defaults:** Button pin 2 is a provisional active-low `INPUT_PULLUP` assignment. All servo outputs remain disabled because pins, pulse limits, joint limits, and the physical home pose are not confirmed.
+- **Files created:** `firmware/src/DemoScenarios.h`, `DemoScenarios.cpp`, `DemoStateMachine.h`, `DemoStateMachine.cpp`, `JointPlanner.h`, `JointPlanner.cpp`, `ServoController.h`, `ServoController.cpp`, `ServoConfig.h`.
+- **Files updated:** `firmware/src/main.cpp`, `docs/AGENTS.md`, `docs/PYTHON-TO-TEENSY-STAGES.md`.
+- **Commands run:** Source and documentation read-back only. No build, test, upload, or hardware motion was performed.
+
+## 2026-12-04 — Upload workflow and conversion plan
+
+- **AI assistance:** Drafted the upload workflow and staged Python-to-Teensy transformation plan at the user's request. Consulted PJRC and PlatformIO documentation for the upload workflow references.
+- **Files created:** `UPLOAD-WORKFLOW.md`, `PYTHON-TO-TEENSY-STAGES.md`.
+- **Commands run:** No project build or upload commands were run. The PlatformIO commands in `UPLOAD-WORKFLOW.md` are documented workflow commands and await a confirmed board configuration.
+- **Review and verification:** The workflow keeps board-specific settings open pending the exact Teensy model and toolchain. The conversion stages separate behavior capture, logic port, hardware bring-up, integration, and validation.
+
+## 2026-12-04 — Add servo-path preflight
+
+- **AI assistance:** Updated `ServoController::playPath` to validate every waypoint against all four calibrated joint ranges before sending the first servo pulse. This avoids starting a path that later exceeds a configured joint bound.
+- **Files updated:** `firmware/src/ServoController.cpp`.
+- **Commands run:** Read-back only. No build, test, upload, or hardware movement was performed.
+
+## 2026-12-04 — Configure four button-selected demo cases
+
+- **User-provided details:** Use Python test IDs 0, 1, 2, and 3 for the demo. The provided `test_init_pos` values for these cases are all zero joint angles.
+- **AI assistance:** Converted each case's goal, obstacle center, and radius from 40 mm planner units into millimeters and populated four active button-selected scenario states. Sequential execution tracks the last commanded joint angles after the first home pose.
+- **Files updated:** `firmware/src/DemoScenarios.h`, `firmware/src/DemoScenarios.cpp`, `docs/PYTHON-TO-TEENSY-STAGES.md`.
+- **Commands run:** Documentation/source read-back only. No build, test, upload, or physical motion was performed.
+
+## 2026-12-05 — Confirm sequential demo starting pose
+
+- **User decision:** Each button-selected demo begins from the finish pose of the preceding demo.
+- **Implementation:** `main.cpp` already updates `currentQ` to the final commanded waypoint after a successful path; the next planner call uses that value as its initial configuration. Added a code comment and updated the stage plan to record the decision.
+- **Files updated:** `firmware/src/main.cpp`, `docs/PYTHON-TO-TEENSY-STAGES.md`.
+- **Commands run:** No build, upload, or hardware motion was performed.
+
+## 2026-12-05 — Record Teensy signal pins
+
+- **User-provided details:** Demo button on D2; servo signals for joints 1-4 on D3-D6.
+- **AI assistance:** Recorded the assignments in the button and servo configuration headers and the project workflow docs. Servo pulse and joint-angle calibration values remain disabled and unset.
+- **Files updated:** `firmware/src/DemoStateMachine.h`, `firmware/src/ServoConfig.h`, `docs/UPLOAD-WORKFLOW.md`, `docs/AGENTS.md`, `docs/PYTHON-TO-TEENSY-STAGES.md`.
+- **Commands run:** Documentation/source updates only. No build, upload, or hardware test was performed.
+
+## 2026-12-05 — Add a separate servo calibration project
+
+- **AI assistance:** Created an independent PlatformIO firmware project that selects one joint at a time on D3-D6 and allows small serial pulse nudges around 1500 µs. The D2 demo button and demo/planner code are not included.
+- **Safety behavior:** No servo attaches at boot. Each `step` is limited to 10 µs and the initial pulse window is bounded to 1450–1550 µs. Servo pins are detached on command; servo power must be removed separately for immediate stop.
+- **Files created:** `firmware/calibration/platformio.ini`, `firmware/calibration/src/main.cpp`, `firmware/calibration/README.md`.
+- **Files updated:** `docs/PYTHON-TO-TEENSY-STAGES.md`, `docs/UPLOAD-WORKFLOW.md`.
+- **Commands run:** No build, upload, or hardware motion was performed.
+
+## 2026-12-05 — Add a startup pose sequence
+
+- **User decision:** At demo startup, command the four servos to a defined home pose; subsequent state tracking stores the last commanded joint angles.
+- **AI assistance:** Updated `ServoController::begin` to validate the calibrated ranges, command each joint to the midpoint of its calibrated travel, wait briefly, then interpolate to `kHomePose` over 50 steps and wait for settling. Demo button polling is initialized after this startup sequence. The software pose remains a commanded-position record because the standard servo interface does not send measured angle telemetry.
+- **Safety behavior:** Servo motion remains blocked until all calibration entries and `kHomePoseConfirmed` are set. The midpoint-to-home sequence only smooths commanded targets; it cannot guarantee the physical shaft trajectory if the actual starting position is unknown.
+- **Files updated:** `firmware/src/ServoController.cpp`, `firmware/src/main.cpp`.
+- **Commands run:** Source read-back only. No build, upload, or hardware motion was performed.
+
+## 2026-12-05 — Document the Python-to-Teensy file mapping
+
+- **AI assistance:** Added a runtime walkthrough and file-by-file mapping from the intended sources, `exam_robot.py`, `kinematics.py`, and `submission.py`, to the firmware modules. The mapping distinguishes firmware translation from planned hardware verification.
+- **Files created:** `docs/PYTHON-TO-TEENSY-FILE-MAP.md`.
+- **Files updated:** `docs/PYTHON-TO-TEENSY-STAGES.md`.
+- **Commands run on host:** `Get-ChildItem docs; Get-ChildItem 'previous code'; Get-ChildItem firmware/src; Get-Content -Raw docs/PYTHON-TO-TEENSY-STAGES.md; Get-Content -Raw firmware/src/JointPlanner.cpp; Get-Content -Raw firmware/src/DemoScenarios.cpp; Get-Content -Raw firmware/src/DemoStateMachine.cpp; Get-Content -Raw firmware/src/ServoConfig.h; Get-Content -Raw firmware/src/robot_model.h; Get-Content -Raw firmware/src/main.cpp` — inspected the repository inventory and current runtime modules. Also read `previous code/submission.py`, `previous code/kinematics.py`, `firmware/src/planner.h`, `firmware/src/kinematics.h`, `firmware/src/ServoController.h`, `firmware/src/DemoScenarios.h`, and `firmware/src/DemoStateMachine.h` — traced the source-to-firmware mapping. No build, upload, or hardware test was performed.
+
+## 2026-12-05 — Add the firmware runtime guide
+
+- **AI assistance:** Wrote a reference walkthrough of startup interlocks, home motion, button-driven scenario selection, unit conversion, path planning, PWM playback, and remembered commanded angles. Linked the guide from the file map.
+- **Files created:** `docs/FIRMWARE-RUNTIME-GUIDE.md`.
+- **Files updated:** `docs/PYTHON-TO-TEENSY-FILE-MAP.md`.
+- **Commands run:** Documentation edits and read-back only. No build, upload, or hardware test was performed.
+
+## 2026-12-05 — Add DH joint-limit avoidance to the planner
+
+- **User decision:** Configure allowed joint-angle ranges in the robot's DH q coordinates; ranges may differ by joint and are not assumed to be 0–180 degrees. Bias planning away from those limits.
+- **AI assistance:** Passed the min/max q ranges already held by each servo calibration into `PlannerInput`. Added soft repulsion inside 10% of each configured range, projected into the damped position-Jacobian null space, and hard-clamped the initial escape step and every iterative update. The demo skips planning until the calibrated servo controller is ready.
+- **Files updated:** `firmware/src/kinematics.h`, `firmware/src/planner.h`, `firmware/src/JointPlanner.h`, `firmware/src/JointPlanner.cpp`, `firmware/src/ServoController.h`, `firmware/src/ServoConfig.h`, `firmware/src/main.cpp`, `docs/PYTHON-TO-TEENSY-STAGES.md`, `docs/PYTHON-TO-TEENSY-FILE-MAP.md`, `docs/FIRMWARE-RUNTIME-GUIDE.md`.
+- **Commands run on host:** `Get-Content -Raw firmware/src/kinematics.h; Get-Content -Raw firmware/src/JointPlanner.h; Get-Content -Raw firmware/src/JointPlanner.cpp; Get-Content -Raw firmware/src/planner.h; Get-Content -Raw firmware/src/ServoConfig.h; Get-Content -Raw firmware/src/main.cpp; Get-Content -Raw docs/PYTHON-TO-TEENSY-FILE-MAP.md; Get-Content -Raw docs/AGENTS.md` — reviewed the existing interfaces and project workflow before editing. No build, numerical comparison, upload, or hardware movement was performed. The joint-limit margin and gain still need tuning and validation.
+
+## 2026-12-05 — Add self-collision avoidance and visualization stage
+
+- **User decision:** Repel nonadjacent links from one another; investigate desktop visualization of the path planned by the Teensy. The user will provide the Python visualization implementation and its helper files.
+- **AI assistance:** Added closest-segment checks for nonadjacent link centerlines and a relative-Jacobian repulsion update. The planner keeps iterating if the goal is reached before self-clearance is restored and reports `SelfCollisionUnresolved` if it remains inside clearance. Recorded the current 0.2 model-unit (8 mm) centerline clearance as provisional because link thickness and attached hardware are not represented. Added a PC-side visualization stage for path data sent over USB serial.
+- **Files updated:** `firmware/src/planner.h`, `firmware/src/main.cpp`, `docs/PYTHON-TO-TEENSY-STAGES.md`, `docs/PYTHON-TO-TEENSY-FILE-MAP.md`, `docs/FIRMWARE-RUNTIME-GUIDE.md`.
+- **Commands run:** Source inspection and documentation updates only. No build, numerical comparison, upload, or hardware test was performed.
+
+## 2026-12-05 — Inspect the supplied Python visualization
+
+- **User-provided file:** `previous code/visualization.py`, which defines the desktop `VizScene` viewer.
+- **AI assistance:** Identified PySide6, PyQtGraph OpenGL, Matplotlib, and NumPy as viewer dependencies. Updated the visualization stage to adapt the viewer on the PC and receive the actual planned path and scenario over USB serial; the serial record format and host integration remain to be designed.
+- **Files updated:** `docs/PYTHON-TO-TEENSY-STAGES.md`, `docs/PYTHON-TO-TEENSY-FILE-MAP.md`, `docs/FIRMWARE-RUNTIME-GUIDE.md`.
+- **Commands run on host:** `rg -n "^(class VizScene|class ArmMeshObject|    def (add_arm|add_marker|add_obstacle|update|hold|close)|from byu_robomanip|import )" 'previous code/visualization.py' 'previous code/submission.py' 'previous code/exam_robot.py'; Get-ChildItem 'previous code'` — identified the viewer API and files. `Get-Content -Raw 'previous code/visualization.py'; Get-Content 'previous code/submission.py' -TotalCount 18; Get-Content 'previous code/exam_robot.py' -TotalCount 60; Get-Content -Raw firmware/src/planner.h | Select-String -Pattern 'while \(|totalSelfCollisionRepulsion|finalPositionError' -Context 2,8` — read the viewer/model interface and reviewed the planner's self-collision loop. No viewer was built or run.
+
+## 2026-12-05 — Centralize the 40 mm link clearance
+
+- **User-provided geometry:** Use a 40 mm buffer as the minimum separation between link centerlines.
+- **AI assistance:** Defined `kLinkSelfCollisionClearanceMillimeters` beside the DH model and made `planner.h` convert it to planner units using the existing scale. Updated the stage plan, file map, and runtime guide to identify the single setting.
+- **Files updated:** `firmware/src/robot_model.h`, `firmware/src/planner.h`, `docs/PYTHON-TO-TEENSY-STAGES.md`, `docs/PYTHON-TO-TEENSY-FILE-MAP.md`, `docs/FIRMWARE-RUNTIME-GUIDE.md`.
+- **Commands run:** Source and documentation edits only. No build, numerical comparison, upload, or hardware test was performed.
+
+## 2026-12-05 — Implement the PC path viewer and Monday checklist
+
+- **User request:** Continue Stage 6 and create an ordered checklist for the first day with the Teensy and robot.
+- **AI assistance:** Added a nonblocking versioned CSV path stream to the firmware and a PC viewer that adapts `previous code/visualization.py`, reconstructs the DH arm, and animates complete waypoint records with the goal, obstacle, and end-effector trace. Added the Monday checklist with the calibration sketch's current narrow pulse-window limitation called out.
+- **Files created:** `firmware/host_viewer/path_viewer.py`, `firmware/host_viewer/requirements.txt`, `firmware/host_viewer/README.md`, `docs/Monday verification checklist.md`.
+- **Files updated:** `firmware/src/main.cpp`, `docs/PYTHON-TO-TEENSY-STAGES.md`, `docs/PYTHON-TO-TEENSY-FILE-MAP.md`, `docs/FIRMWARE-RUNTIME-GUIDE.md`.
+- **Commands run on host:** `rg -n "self\\.arm\\.|def (add_arm|add_marker|add_obstacle|update|hold)|class VizScene|class ArmMeshObject" 'previous code/visualization.py'; Get-Content 'previous code/visualization.py' | Select-Object -Skip 320 -First 45; Get-Content 'previous code/visualization.py' | Select-Object -Skip 570 -First 90; Get-Content -Raw firmware/calibration/README.md; Get-Content -Raw docs/UPLOAD-WORKFLOW.md | Select-Object -First 100` — inspected the viewer interface and existing hardware instructions. No dependencies installed, viewer run, build, upload, or hardware motion was performed.

@@ -1,0 +1,45 @@
+# Teensy Firmware Runtime Guide
+
+This guide explains what the translated Teensy program does from power-up through a button-selected demo. It connects the demo state machine, path planner, and servo controller so the firmware flow can be followed without reading every source file first.
+
+## 1. Startup and home pose
+
+When the Teensy starts, `main.cpp` prints firmware and arm-model information over USB serial. Servo startup proceeds only when the physical home pose is confirmed and all four servo calibration entries are enabled in `ServoConfig.h`.
+
+When enabled, `ServoController::begin` checks the calibrated ranges, commands each servo to the midpoint of its configured joint range, waits briefly, and interpolates toward `kHomePose` over 50 steps. It then waits for settling. Only after this startup sequence does `main.cpp` initialize the demo button state machine. The current home vector is `[0, 0, 0, 0]` radians, but servo output remains disabled until the physical pose and calibration are confirmed.
+
+## 2. Selecting a demo
+
+The momentary button connects Teensy pin D2 to ground. `DemoStateMachine` configures the pin as `INPUT_PULLUP`, treats LOW as pressed, and debounces changes for 35 ms. The first accepted press selects Test 0. Each later press advances to the next test; after Test 3, selection wraps to Test 0.
+
+## 3. Loading the scenario
+
+`DemoScenarios.cpp` stores four demo records. Each record contains a goal position, obstacle center, and obstacle radius in millimeters. There are no onboard sensors or serial coordinate parser in this version, so changing a scenario currently means editing its record and uploading firmware again.
+
+`main.cpp` passes the selected record and the current remembered joint angles to `JointPlanner`. `JointPlanner.cpp` converts the three position values and obstacle radius from millimeters to the Python planner's model units. The agreed scale is 40 mm per model unit.
+
+## 4. Planning a path
+
+`planner.h` estimates the end-effector position from the four-joint DH model, compares it with the goal, and iteratively computes joint updates. The attraction term uses a damped Jacobian to reduce goal-position error. The obstacle term samples the final two arm segments and adds repulsion near the supplied spherical obstacle. A self-collision term checks closest points between nonadjacent link centerlines (pairs 0–2, 0–3, and 1–3) and uses a relative Jacobian to push them apart. Its minimum centerline separation comes from the single `kLinkSelfCollisionClearanceMillimeters` setting in `robot_model.h`, currently 40 mm; the centerline model does not include servo horns, brackets, or wiring. If the goal is reached while a link pair remains inside that clearance, planning continues to try to separate the links; unresolved self-collision causes the path to be rejected. The planner also uses configured min/max q ranges to add a soft joint-limit repulsion inside the last 10% of each range. That bias is projected into the damped Jacobian's null space so it favors motion away from a limit while changing the end-effector position as little as possible. A hard clamp keeps each updated q inside its configured range. Each joint change is capped at `pi/200` radians per planner iteration, and planning stops when the position error is within `1e-4` model units or the 5001-iteration limit is reached.
+
+The resulting path is a sequence of four-angle joint vectors in radians. If the planner fails or does not converge, `main.cpp` prints the status over serial and does not send that path to the servos.
+
+## 5. Converting the path to servo commands
+
+`ServoController` first checks every waypoint against the same configured joint-angle ranges used by the planner. If any waypoint is outside those ranges, it rejects the whole path before playback. For a valid path, it maps each angle linearly to a calibrated pulse width, applies the joint's direction-reversal setting when needed, and sends the pulse through the Teensy Servo library. The servo signal pins are D3-D6 for joints 1-4. Path playback currently waits 20 ms between waypoints by default.
+
+## 6. Remembering joint positions
+
+After a successful path, `main.cpp` stores the final commanded joint angles in `currentQ`. The next demo begins planning from those values, so button-selected demos continue from the previous demo's commanded finish pose.
+
+Each servo closes its own position loop internally. The standard command connection does not return a measured joint angle to the Teensy, so `currentQ` records command history rather than sensor feedback. If the arm is moved manually or loses power, the stored command history may no longer match its physical pose.
+
+## 7. Current implementation status
+
+Servo motion is presently disabled: all four entries in `ServoConfig.h` are uncalibrated, and `kHomePoseConfirmed` is false. The C++ planner has not yet been numerically compared with the Python version. Firmware build, upload, and physical motion have not been verified.
+
+For the source-file crosswalk, see [`PYTHON-TO-TEENSY-FILE-MAP.md`](PYTHON-TO-TEENSY-FILE-MAP.md). For tracked milestones, see [`PYTHON-TO-TEENSY-STAGES.md`](PYTHON-TO-TEENSY-STAGES.md). For build and upload instructions, see [`UPLOAD-WORKFLOW.md`](UPLOAD-WORKFLOW.md).
+
+The Teensy does not render a visualization itself. `firmware/host_viewer/path_viewer.py` adapts the supplied `previous code/visualization.py` viewer and reads versioned `PATH_BEGIN`, `PATH_Q`, and `PATH_END` records from USB serial. It animates the arm and draws the end-effector trace, goal, and obstacle. The viewer needs PySide6, PyQtGraph, Matplotlib, NumPy, and pyserial; install them from `firmware/host_viewer/requirements.txt`. Its serial connection and rendering have not yet been verified on the target computer and board.
+
+For the ordered hardware bring-up and verification procedure, see [`Monday verification checklist.md`](Monday%20verification%20checklist.md).

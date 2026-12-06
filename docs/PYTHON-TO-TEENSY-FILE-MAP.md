@@ -1,0 +1,51 @@
+# Python-to-Teensy code map
+
+This guide explains how the Python prototype is divided across the Teensy 4.1 firmware. The port keeps path planning separate from demo selection and servo I/O. It is a translation guide, not a claim that the firmware has been built or hardware-validated.
+
+## Python source to firmware files
+
+| Python source or behavior | Teensy file(s) | What moved or changed |
+| --- | --- | --- |
+| `previous code/exam_robot.py` — `arm` DH model | `firmware/src/robot_model.h` | The four standard-DH rows are copied into a fixed-size C++ table. Lengths use the agreed scale of 40 mm per Python model unit. |
+| `previous code/kinematics.py` — `dh2A`, `SerialArm.fk`, and position-Jacobian calculation | `firmware/src/kinematics.h` | Homogeneous DH transforms, forward kinematics, end position, and translational geometric Jacobian use fixed-size arrays and floats instead of NumPy matrices. |
+| `previous code/submission.py` — `ik_position_improved` and `compute_robot_path` | `firmware/src/planner.h` | The planner computes an attraction update toward the goal, obstacle repulsion for sampled arm points, nonadjacent-link self-collision repulsion, a null-space joint-limit avoidance bias, hard joint bounds, capped joint updates, and a joint-space path. A bounded static buffer replaces Python's dynamically growing list. |
+| `compute_robot_path(q_init, goal, obst_location, obst_radius)` inputs | `firmware/src/JointPlanner.cpp/.h`, `firmware/src/DemoScenarios.cpp/.h` | Demo records provide target, obstacle center, and radius in mm. `JointPlanner` converts those lengths to the Python planner's 40 mm units and passes in the starting joint angles. |
+| User-supplied Python test cases 0–3 | `firmware/src/DemoScenarios.cpp` | The four selected test goals, obstacle centers, and radii are stored as button-selectable records. The first starts from the configured home pose; later runs start from the preceding run's last commanded endpoint. |
+| Python `__main__` visualization loop and sample test selection | `firmware/src/DemoStateMachine.cpp/.h`, `firmware/src/main.cpp` | Visualization is replaced by a button-driven demo loop and serial status messages. A debounced button press selects the next scenario; after Test 3 the sequence wraps to Test 0. There is no serial coordinate parser yet. |
+| `previous code/visualization.py` — `VizScene` desktop viewer | `firmware/host_viewer/path_viewer.py` and path telemetry in `firmware/src/main.cpp` | The PC viewer adapts the supplied PySide6/PyQtGraph scene, draws the arm/goal/obstacle/end-effector trace, and animates complete waypoint records from USB serial. It cannot run on the Teensy. |
+| No Python equivalent — PWM hardware output | `firmware/src/ServoController.cpp/.h`, `firmware/src/ServoConfig.h` | Each joint angle is range-checked and linearly mapped to a calibrated pulse width; per-joint direction reversal is supported. The controller validates the full path before sending pulses. Pins are D3–D6; calibration entries currently keep output disabled. |
+| No Python equivalent — startup and hardware orchestration | `firmware/src/main.cpp`, `ServoController::begin` | On boot, after calibration and home confirmation, the controller commands the midpoint of each calibrated joint range, then steps toward `kHomePose`. The demo button state machine starts after this sequence. |
+
+## Runtime flow
+
+1. Teensy setup prints firmware and model information over USB serial.
+2. Servo startup is allowed only when `kHomePoseConfirmed` and all four `ServoCalibration::calibrated` entries are true. The startup routine sends center commands, interpolates to `kHomePose` over 50 steps, then waits briefly for settling. The demo button is initialized afterward.
+3. A debounced, active-low press on D2 advances the demo state. The first press selects Test 0.
+4. `main.cpp` looks up the scenario and passes its mm coordinates and the current remembered joint angles to `JointPlanner`.
+5. `JointPlanner` converts goal, obstacle center, and radius from mm into planner units. `planner.h` calculates a path using forward kinematics, a damped Jacobian attraction term, and sampled obstacle repulsion.
+6. A failed or non-converged plan is reported over serial and is not sent to the servos. A successful path is checked against configured joint limits and converted to pulse widths before playback.
+7. After playback, `main.cpp` stores the path's last commanded joint angles in `currentQ`. Those values seed the next demo. The standard servo command interface does not report a measured angle to the Teensy, so `currentQ` is command history rather than sensor feedback.
+
+## Planner behavior carried over
+
+- Goal-position tolerance: `1e-4` model units.
+- Attraction gain: `0.03`; damped-Jacobian constant: `0.1`.
+- Obstacle repulsion gain: `0.2`; repulsion damping: `0.05`; collision buffer: `0.2` model units.
+- Repulsion samples the link between frames 2–3 at 20 divisions and frames 3–4 at 10 divisions, matching the Python routine's final-two-segment coverage.
+- Each joint update is capped at `pi/200` radians; maximum planner iterations: 5001.
+- Joint-limit avoidance uses the q bounds from `ServoConfig.h`. A soft repulsion starts inside 10% of each joint's configured range and is projected into the damped position-Jacobian null space; each update is also hard-clamped to the min/max q values. The margin and gain need numerical tuning and validation.
+- Self-collision avoidance checks closest points on nonadjacent DH-frame-origin link segments (pairs 0–2, 0–3, and 1–3). A relative Jacobian generates repulsion inside the configured centerline clearance from `kLinkSelfCollisionClearanceMillimeters` in `robot_model.h` (currently 40 mm). This centerline model does not include servo horns, brackets, or wiring.
+- Self-collision repulsion participates in convergence: if the goal tolerance is reached while a nonadjacent pair is still inside the modeled clearance, planning continues; if that condition remains unresolved at the iteration limit, the path is rejected.
+- The port retains the Python routine's temporary obstacle Jacobian DH tables and its small aligned-x/y escape step. These are carried-over behaviors, not a new collision model.
+- Paths use a fixed buffer of up to 5003 joint configurations instead of Python list growth.
+
+## Current status and limits
+
+- The C++ source has not yet been numerically compared with the Python implementation or built/uploaded in this workspace. Compare it before enabling servo motion.
+- Servo pulse widths, joint-angle ranges, direction flags, home-pose confirmation, and physical power arrangement still require hardware calibration or confirmation. `ServoConfig.h` intentionally leaves the four entries uncalibrated and `kHomePoseConfirmed` false.
+- No obstacle sensors are used. Scenario coordinates are fixed in firmware; changing them currently requires editing `DemoScenarios.cpp` and uploading new firmware.
+- Python visualization, debug plotting, and NumPy/dynamic error handling are not part of the Teensy firmware.
+- The 40 mm per model unit scale follows the user's clarification and differs from the Python comment that labels DH lengths as meters.
+- The viewer protocol uses `PATH_BEGIN`, indexed `PATH_Q` rows, and `PATH_END`. Incomplete records are discarded. The viewer and telemetry have not yet been built or exercised on the target computer/board.
+
+For the step-by-step runtime walkthrough, see [`FIRMWARE-RUNTIME-GUIDE.md`](FIRMWARE-RUNTIME-GUIDE.md). For stage completion and evidence, see [`PYTHON-TO-TEENSY-STAGES.md`](PYTHON-TO-TEENSY-STAGES.md). For board upload steps, see [`UPLOAD-WORKFLOW.md`](UPLOAD-WORKFLOW.md).

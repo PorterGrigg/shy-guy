@@ -1,0 +1,116 @@
+# Python-to-Teensy transformation stages
+
+This plan tracks the conversion of the robot's Python path planner into Teensy 4.1 firmware for four servo-driven joints. The user supplies the goal position and the object's position and radius; the object is the obstacle. There are no onboard sensors. A stage is complete only when its exit criteria are met and its outcome is recorded in `AI-ATTRIBUTION.md`.
+
+The confirmed hardware is a Teensy 4.1 and four Smraza SG90 9g micro servos marked S51. PlatformIO in VS Code is the planned toolchain (`teensy41`, Arduino framework). The arm DH table is present in `previous code/exam_robot.py`. The user clarified that 4 DH length units are 160 mm and 2 units are 80 mm, so one planner unit is 40 mm; this conflicts with the Python comment that says meters. Demo positions are stored in firmware and advanced by a button. Button pin D2 and servo signal pins D3-D6 are recorded; physical home pose, servo power, and servo calibration remain to be confirmed. The firmware preserves the planner's units and provides millimeter-to-model-unit conversion helpers.
+
+### Source review so far
+
+- For a file-by-file Python-to-firmware crosswalk and runtime walkthrough, see [`PYTHON-TO-TEENSY-FILE-MAP.md`](PYTHON-TO-TEENSY-FILE-MAP.md).
+- `previous code/submission.py` defines `compute_robot_path(q_init, goal, obst_location, obst_radius)` and returns a sequence of joint configurations. Its sample values are hard-coded for visualization; it has no serial input or servo output.
+- The planner iteratively reduces end-effector position error with a damped Jacobian update and adds repulsion near the supplied obstacle. It limits each joint update to `pi/200` radians and defaults to 5001 iterations in `compute_robot_path`.
+- `previous code/exam_robot.py` defines four revolute joints with DH rows `[pi/2, 4, 0, pi/2]`, `[pi/6, 0, 0, pi/2]`, `[0, 4, 0, pi/2]`, and `[pi/6, 0, 2, pi/2]`. Per the user, one planner length unit is 40 mm. The source comment's meter label is inconsistent. The DH file does not define joint limits; the calibrated q-coordinate ranges are configured in `ServoConfig.h`.
+- `previous code/kinematics.py` contains the DH forward-kinematics and geometric-Jacobian formulas. `dynamics.py` is not called by the submitted planner.
+- The obstacle-link Jacobians in `submission.py` construct temporary arms using hard-coded dimensions. These need comparison with the real arm model before porting.
+- `firmware/src/planner.h` ports the submitted attraction update, obstacle repulsion samples, capped joint step, and bounded path storage. It preserves the source's temporary obstacle Jacobians and samples only the last two arm segments. It also applies soft joint-limit repulsion in the task Jacobian's damped null space, clamps each update to configured q bounds, and repels nonadjacent link centerlines using their closest points and relative Jacobians. It does not directly command servos or parse coordinates.
+- `previous code/visualization.py` provides the Python `VizScene` viewer. It depends on desktop packages including PySide6, PyQtGraph OpenGL, Matplotlib, and NumPy. The PC-side viewer is implemented in `firmware/host_viewer/path_viewer.py`; it displays versioned path records sent from firmware. It is not code that runs on the Teensy.
+- Demo code is separated into `DemoScenarios.*` (locations), `DemoStateMachine.*` (button-driven selection), `JointPlanner.*` (scenario to joint path), and `ServoController.*` plus `ServoConfig.h` (calibrated joint-angle to servo-pulse mapping). `main.cpp` coordinates these modules.
+- Demo states 0-3 now use the four requested Python cases converted to millimeters. Their start configurations in the Python tests are all `[0, 0, 0, 0]`.
+- During the button-driven sequence, startup commands the calibrated joint midpoints and then steps toward the configured home pose before button polling begins. `main.cpp` stores the last commanded joint angles for subsequent plans. The user confirmed that each demo should begin from the previous demo's finish position. The servos close their position loop internally, but the standard command interface does not return measured joint angles to the Teensy.
+- The button uses Teensy pin D2 with `INPUT_PULLUP` and active-low press detection. Servo signal pins D3-D6 map to joints 1-4. Servo output uses the Teensy `Servo` library's pulse-width interface, with all calibrations disabled until configured.
+
+## Stage 0 — Confirm hardware and development setup
+
+**Work:** Confirm the Teensy 4.1 and four S51 servos. Four demo records now supply object position/radius and goal position, selected by the button state machine. Use one planner length unit as 40 mm. Confirm the physical home pose, servo supply, common ground, and toolchain setup; button and servo signal assignments are D2 and D3-D6.
+
+**Exit criteria:** Hardware inventory and wiring outline exist; DH model, 40 mm length scale, input/home-pose approach, wiring, and servo limits are recorded; board, framework, and upload method are configured; a basic blink or serial test builds and uploads successfully.
+
+## Stage 1 — Capture Python behavior and requirements
+
+**Work:** Inventory the current Python files and libraries. Describe the planner inputs (`q_init`, goal xyz, obstacle xyz, obstacle radius), joint-path output, coordinate conventions, units, timing, and known limits. Compare the hard-coded obstacle-link geometry with the supplied arm model.
+
+**Exit criteria:** The existing behavior and exact arm model are documented well enough to compare against the port. Assumptions and missing input, servo, or motion details are listed explicitly.
+
+## Stage 2 — Define the firmware architecture and interfaces
+
+**Work:** Keep demo locations, button state transitions, joint planning, calibrated servo pulse conversion, and orchestration in separate modules. Define how invalid coordinates, unreachable goals, and planner non-convergence are reported.
+
+**Exit criteria:** Module boundaries, units, timing expectations, and safe-state behavior are documented before hardware-specific behavior is embedded in the control logic.
+
+## Stage 3 — Port and compare hardware-independent logic
+
+**Work:** Translate the Python calculations and decision logic into C++ in small pieces. Preserve the documented units, limits, and edge-case behavior. Generic DH forward-kinematics and position-Jacobian routines are in `firmware/src/kinematics.h`, the supplied table is in `firmware/src/robot_model.h`, and the planner update is in `firmware/src/planner.h`. Compare the planner against Python reference cases before enabling movement.
+
+**Exit criteria:** Each translated behavior has a recorded comparison against its Python reference cases, and differences are explained or corrected. The current C++ planner has not been built or numerically compared yet.
+
+## Stage 4 — Configure and avoid DH joint limits
+
+**Work:** Configure each joint's minimum and maximum q values in radians in `ServoConfig.h`, using the robot's DH coordinates. Calibrate the pulse-width mapping to those same q endpoints for each mounted servo. Pass the configured limits into the planner, add a soft repulsion term near the limits, project that bias into the damped task Jacobian's null space, and hard-clamp all path updates to the configured bounds.
+
+**Exit criteria:** The initial pose and every returned waypoint remain inside all four configured ranges; near-limit motion is biased toward the range interior when redundant motion allows it; a target that cannot be reached within limits fails without commanding an invalid path. The repulsion margin and gain are numerically checked on limit-focused cases before hardware motion is enabled.
+
+## Stage 5 — Avoid self-collision between nonadjacent links
+
+**Work:** Detect close approaches between nonadjacent arm-link centerlines using their closest segment points. Convert the separation direction through a relative point Jacobian into joint repulsion, while excluding adjacent link pairs that meet at a joint. The minimum centerline separation is set by the single `kLinkSelfCollisionClearanceMillimeters` value in `firmware/src/robot_model.h`; it is currently 40 mm and is converted using the model's millimeter scale.
+
+**Exit criteria:** The link model includes the relevant arm geometry and clearance; tested plans do not cross or violate that clearance, and difficult or already-intersecting configurations fail or recover safely. Validate the self-collision term against representative paths before enabling hardware motion.
+
+## Stage 6 — Add a PC-side path visualization
+
+**Work:** Adapt the supplied `VizScene` to display the four-link arm, goal, obstacle, end-effector trace, and animated planned path. The firmware emits versioned CSV path records over USB serial; the PC viewer reads and renders them.
+
+**Exit criteria:** The viewer reproduces complete received joint paths and scenario geometry, and its displayed arm positions agree with the firmware DH model. Install dependencies and verify serial transfer and animation on the target computer.
+
+## Stage 7 — Bring up the servo interface independently
+
+**Work:** Use the standalone project in `firmware/calibration/` to verify each output channel individually inside its narrow test pulse window. Confirm joint direction, neutral position, valid pulse limits, startup behavior, and the project power arrangement.
+
+**Exit criteria:** All four servos move in the intended direction within agreed limits; the controller starts safely and does not reset under expected loads.
+
+## Stage 8 — Integrate supplied obstacle coordinates
+
+**Work:** Connect the user-supplied object position and radius to the ported obstacle-avoidance logic. Define validation for malformed or out-of-range coordinates and keep decisions observable through serial diagnostics.
+
+**Exit criteria:** Known goal/object scenarios produce the expected obstacle-avoidance behavior, including the chosen behavior for invalid input or a planner that does not converge.
+
+## Stage 9 — Integrate four-joint motion control
+
+**Work:** Connect accepted decisions and target poses to all four servo outputs. Add movement limits, sequencing, and transition behavior required by the existing Python program. Test one joint at a time before coordinated movement.
+
+**Exit criteria:** Coordinated commands produce the expected joint behavior without exceeding calibrated limits or causing abrupt startup motion.
+
+## Stage 10 — Verify timing and robustness
+
+**Work:** Measure planner and servo update timing on the Teensy. Check that button debounce, scenario selection, serial diagnostics, and servo updates do not block the demo beyond the agreed requirement. Exercise repeated button presses and long-running operation.
+
+**Exit criteria:** Timing and fault behavior meet the project's stated requirements, with logs or measurements recorded for the tested cases.
+
+## Stage 11 — End-to-end obstacle-avoidance validation
+
+**Work:** Test the robot in a controlled, clear area with a spotter and safe motion limits. Exercise representative obstacle locations and no-obstacle paths. Compare observed behavior with the Python baseline and requirements.
+
+**Exit criteria:** Required scenarios pass, remaining limitations are recorded, and no unexplained motion or reset occurs during the test set.
+
+## Stage 12 — Finalize and hand off
+
+**Work:** Document build/upload steps, board settings, pin map, power arrangement, calibration values, input format, known limitations, and recovery procedure. Confirm the source tree builds from a clean checkout using the documented workflow.
+
+**Exit criteria:** Another project member can build, upload, and run the firmware from the written instructions; the attribution log records AI assistance, actual commands, and verification evidence.
+
+## Stage tracking
+
+| Stage | Status | Evidence / notes |
+| --- | --- | --- |
+| 0. Hardware and setup | In progress | Teensy 4.1 and S51 servos confirmed; four scenarios, 40 mm model unit, D2 button, and D3-D6 servo signals recorded; home pose, power, and calibration remain open. |
+| 1. Python behavior | In progress | Planner and four-joint DH table reviewed; check the Python meter comment and obstacle-link model assumptions. |
+| 2. Architecture | In progress | Four scenario records, button FSM, joint planner, servo controller, and orchestration files are separated. |
+| 3. Logic port | In progress | Kinematics, model, and obstacle planner added; numerical comparison and build still needed. |
+| 4. DH joint limits | In progress | Planner now accepts calibrated ranges, applies a null-space limit-avoidance bias, and clamps updates; actual ranges and numerical validation remain open. |
+| 5. Self-collision avoidance | In progress | Nonadjacent link centerlines use closest-point repulsion with a centralized 40 mm clearance; numerical and hardware validation remain. |
+| 6. PC-side visualization | In progress | Host viewer, DH adapter, and versioned USB serial path protocol are in source; dependencies and runtime verification remain. |
+| 7. Servo bring-up | In progress | Standalone calibration project created; no physical servo checks performed yet. |
+| 8. Obstacle decisions | Not started | Object position and radius are supplied by the user. |
+| 9. Four-joint integration | In progress | Orchestration and center-to-home startup sequence are connected; calibration and home confirmation keep outputs disabled. |
+| 10. Timing and robustness | Not started | |
+| 11. End-to-end validation | Not started | |
+| 12. Finalize and hand off | Not started | |
