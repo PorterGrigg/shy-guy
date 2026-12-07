@@ -13,14 +13,15 @@ This guide explains how the Python prototype is divided across the Teensy 4.1 fi
 | User-supplied Python test cases 0–3 | `firmware/src/DemoScenarios.cpp` | The four selected test goals, obstacle centers, and radii are stored as button-selectable records. The first starts from the configured home pose; later runs start from the preceding run's last commanded endpoint. |
 | Python `__main__` visualization loop and sample test selection | `firmware/src/DemoStateMachine.cpp/.h`, `firmware/src/main.cpp` | Visualization is replaced by a button-driven demo loop and serial status messages. A debounced button press selects the next scenario; after Test 3 the sequence wraps to Test 0. There is no serial coordinate parser yet. |
 | `previous code/visualization.py` — `VizScene` desktop viewer | `firmware/host_viewer/path_viewer.py` and path telemetry in `firmware/src/main.cpp` | The PC viewer adapts the supplied PySide6/PyQtGraph scene, draws the arm/goal/obstacle/end-effector trace, and animates complete waypoint records from USB serial. It cannot run on the Teensy. |
-| No Python equivalent — PWM hardware output | `firmware/src/ServoController.cpp/.h`, `firmware/src/ServoConfig.h` | Each joint angle is range-checked and linearly mapped to a calibrated pulse width; per-joint direction reversal is supported. The controller validates the full path before sending pulses. Pins are D3–D6; calibration entries currently keep output disabled. |
+| No Python equivalent — PWM hardware output | `firmware/src/ServoController.cpp/.h`, `firmware/src/ServoConfig.h` | Each joint angle is range-checked and linearly mapped to the confirmed 500–2500 µs pulse range; per-joint direction reversal is supported. The controller validates the full path before sending pulses. Pins are D2–D5; DH-angle and home-pose calibration entries still keep output disabled. |
+| Manual servo setup console | `firmware/joint_angle_console/` | Separate PlatformIO build accepts four comma-separated servo shaft angles in degrees over serial, maps 0–180° to 500–2500 µs, and reports the last commanded values. It does not run the planner or set DH/home calibration. |
 | No Python equivalent — startup and hardware orchestration | `firmware/src/main.cpp`, `ServoController::begin` | On boot, after calibration and home confirmation, the controller commands the midpoint of each calibrated joint range, then steps toward `kHomePose`. The demo button state machine starts after this sequence. |
 
 ## Runtime flow
 
 1. Teensy setup prints firmware and model information over USB serial.
 2. Servo startup is allowed only when `kHomePoseConfirmed` and all four `ServoCalibration::calibrated` entries are true. The startup routine sends center commands, interpolates to `kHomePose` over 50 steps, then waits briefly for settling. The demo button is initialized afterward.
-3. A debounced, active-low press on D2 advances the demo state. The first press selects Test 0.
+3. A debounced, active-low press on D6 advances the demo state. The first press selects Test 0.
 4. `main.cpp` looks up the scenario and passes its mm coordinates and the current remembered joint angles to `JointPlanner`.
 5. `JointPlanner` converts goal, obstacle center, and radius from mm into planner units. `planner.h` calculates a path using forward kinematics, a damped Jacobian attraction term, and sampled obstacle repulsion.
 6. A failed or non-converged plan is reported over serial and is not sent to the servos. A successful path is checked against configured joint limits and converted to pulse widths before playback.

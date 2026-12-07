@@ -10,7 +10,7 @@ When enabled, `ServoController::begin` checks the calibrated ranges, commands ea
 
 ## 2. Selecting a demo
 
-The momentary button connects Teensy pin D2 to ground. `DemoStateMachine` configures the pin as `INPUT_PULLUP`, treats LOW as pressed, and debounces changes for 35 ms. The first accepted press selects Test 0. Each later press advances to the next test; after Test 3, selection wraps to Test 0.
+The momentary button connects Teensy pin D6 to ground. `DemoStateMachine` configures the pin as `INPUT_PULLUP`, treats LOW as pressed, and debounces changes for 35 ms. The first accepted press selects Test 0. Each later press advances to the next test; after Test 3, selection wraps to Test 0.
 
 ## 3. Loading the scenario
 
@@ -26,7 +26,7 @@ The resulting path is a sequence of four-angle joint vectors in radians. If the 
 
 ## 5. Converting the path to servo commands
 
-`ServoController` first checks every waypoint against the same configured joint-angle ranges used by the planner. If any waypoint is outside those ranges, it rejects the whole path before playback. For a valid path, it maps each angle linearly to a calibrated pulse width, applies the joint's direction-reversal setting when needed, and sends the pulse through the Teensy Servo library. The servo signal pins are D3-D6 for joints 1-4. Path playback currently waits 20 ms between waypoints by default.
+`ServoController` first checks every waypoint against the same configured joint-angle ranges used by the planner. If any waypoint is outside those ranges, it rejects the whole path before playback. For a valid path, it maps each angle linearly to the user-confirmed 500–2500 µs pulse range (0°–180°), applies the joint's direction-reversal setting when needed, and sends the pulse through the Teensy Servo library. The servo signal pins are D2-D5 for joints 1-4. DH joint-angle ranges and each mounted joint's direction still need confirmation. Path playback currently waits 20 ms between waypoints by default.
 
 ## 6. Remembering joint positions
 

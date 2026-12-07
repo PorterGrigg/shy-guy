@@ -16,15 +16,28 @@ Fill in these items when the hardware and toolchain are chosen:
 | USB type / serial setting | USB serial (PlatformIO default) |
 | Serial monitor baud rate | 115200 |
 | Servo model | Four Smraza SG90 9g micro servos marked S51 |
-| Servo signal pins | Joint 1 D3; joint 2 D4; joint 3 D5; joint 4 D6 |
-| Demo button pin | D2, active-low with `INPUT_PULLUP` |
+| Servo signal pins | Joint 1 D2; joint 2 D3; joint 3 D4; joint 4 D5 |
+| Demo button pin | D6, active-low with `INPUT_PULLUP` |
+
+The canonical pin and confirmed pulse record is [Hardware Pin Map](HARDWARE-PIN-MAP.md).
 | Tested firmware version / commit | TBD |
 
 The object position and radius are the planner's obstacle input; the goal position is the end-effector target. Four button-selected demo scenarios (Python cases 0–3) are stored in firmware. There are no onboard sensors in scope. PlatformIO documents Teensy 4.1 with board ID `teensy41`, Arduino framework, and the Teensy upload tools. Smraza lists 4.8–6.0 V operating voltage and 120° maximum angle for the SG90 S51; confirm the exact units and safe mounted range before motion. Do not copy a pin assignment, USB setting, servo pulse limit, or upload option without checking it against the selected hardware.
 
-The demo button is D2 wired to GND when pressed; firmware configures it as `INPUT_PULLUP`, so a press reads LOW. Servo signal pins map joints 1-4 to D3-D6. The servo outputs use the PJRC `Servo` library's timed pulse interface, not `analogWrite` duty-cycle PWM. Pulse limits and joint-angle calibration remain unset.
+The demo button is D6 wired to GND when pressed; firmware configures it as `INPUT_PULLUP`, so a press reads LOW. Servo signal pins map joints 1-4 to D2-D5. The servo outputs use the PJRC `Servo` library's timed pulse interface, not `analogWrite` duty-cycle PWM. The user-provided test code confirms `attach(pin, 500, 2500)`, mapping 0° to 500 µs and 180° to 2500 µs. DH joint-angle calibration, per-joint direction, and physical home pose remain unset.
 
-For one-joint-at-a-time checks, use the separate [calibration project](../firmware/calibration/README.md). Its 1450–1550 µs software window is only a cautious initial direction-check range; confirm the servo's valid limits before widening it.
+Pulse-endpoint discovery is not required: the user has already tested the 500 µs and 2500 µs endpoints. The separate [servo check project](../firmware/calibration/README.md) can still be used for one-joint-at-a-time direction checks; confirm each mounted joint's DH-coordinate direction and safe mechanical limits before enabling demo playback.
+
+## Manual joint-angle setup firmware
+
+For assembly, home-pose selection, and direct servo checks, open
+`firmware/joint_angle_console/` as its own PlatformIO project. Build it, upload
+it to the Teensy, then open the serial monitor at 115200 baud with newline
+endings. Enter four servo shaft angles in degrees, such as `10, 30, 90, 180`.
+The values map across the confirmed 500–2500 µs endpoints and correspond to
+joints 1-4 on D2-D5. This console does not use DH q angles and does not measure
+actual shaft positions. Upload the demo project again when returning to
+button-driven obstacle-avoidance operation.
 
 ## First-time computer and project setup
 

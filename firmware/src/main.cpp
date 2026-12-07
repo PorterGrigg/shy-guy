@@ -26,8 +26,16 @@ shy_guy::JointLimits configuredJointLimits() {
 shy_guy::JointAngles currentQ = shy_guy::kHomePose;
 
 bool tryWriteTelemetryLine(const char* line, std::size_t length) {
-  if (length == 0 || Serial.availableForWrite() < static_cast<int>(length)) {
+  if (length == 0) {
     return false;
+  }
+  constexpr std::uint32_t kSerialBackpressureTimeoutMs = 250;
+  const std::uint32_t waitStarted = millis();
+  while (Serial.availableForWrite() < static_cast<int>(length)) {
+    if (millis() - waitStarted >= kSerialBackpressureTimeoutMs) {
+      return false;
+    }
+    yield();
   }
   return Serial.write(reinterpret_cast<const std::uint8_t*>(line), length) ==
          length;
@@ -36,11 +44,22 @@ bool tryWriteTelemetryLine(const char* line, std::size_t length) {
 bool sendPlannedPath(shy_guy::DemoState state,
                      const shy_guy::DemoScenario& scenario,
                      const shy_guy::PlannerResult& result) {
+  if (result.pathLength == 0 || result.pathLength > result.path.size()) {
+    return false;
+  }
+
+  // Bound the serial packet and viewer animation time while retaining the
+  // initial and final attempted joint states.
+  constexpr std::size_t kMaxTelemetryWaypoints = 400;
+  const std::size_t telemetryCount =
+      result.pathLength < kMaxTelemetryWaypoints ? result.pathLength
+                                                  : kMaxTelemetryWaypoints;
   char line[160];
   int length = std::snprintf(
-      line, sizeof(line), "PATH_BEGIN,1,%u,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n",
+      line, sizeof(line), "PATH_BEGIN,2,%u,%u,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n",
       static_cast<unsigned int>(state),
-      static_cast<unsigned int>(result.pathLength),
+      static_cast<unsigned int>(telemetryCount),
+      static_cast<unsigned int>(result.status),
       scenario.goalMillimeters.x, scenario.goalMillimeters.y,
       scenario.goalMillimeters.z, scenario.obstacleMillimeters.x,
       scenario.obstacleMillimeters.y, scenario.obstacleMillimeters.z,
@@ -50,11 +69,17 @@ bool sendPlannedPath(shy_guy::DemoState state,
     return false;
   }
 
-  for (std::size_t waypoint = 0; waypoint < result.pathLength; ++waypoint) {
+  for (std::size_t waypoint = 0; waypoint < telemetryCount; ++waypoint) {
+    const std::size_t sourceIndex =
+        telemetryCount == 1
+            ? 0
+            : waypoint * (result.pathLength - 1) / (telemetryCount - 1);
     length = std::snprintf(line, sizeof(line), "PATH_Q,%u,%.6f,%.6f,%.6f,%.6f\n",
                            static_cast<unsigned int>(waypoint),
-                           result.path[waypoint][0], result.path[waypoint][1],
-                           result.path[waypoint][2], result.path[waypoint][3]);
+                           result.path[sourceIndex][0],
+                           result.path[sourceIndex][1],
+                           result.path[sourceIndex][2],
+                           result.path[sourceIndex][3]);
     if (length <= 0 || static_cast<std::size_t>(length) >= sizeof(line) ||
         !tryWriteTelemetryLine(line, static_cast<std::size_t>(length))) {
       return false;
@@ -77,10 +102,14 @@ void setup() {
   Serial.print(" model units (about ");
   Serial.print(reachUnits * shy_guy::kMillimetersPerModelUnit, 1);
   Serial.println(" mm).");
-  if (!shy_guy::kHomePoseConfirmed) {
+  if (!shy_guy::kHomePoseConfirmed && !shy_guy::kBenchServoTestMode) {
     Serial.println("Servo attach disabled until the physical home pose is confirmed.");
   } else if (servoController.begin(shy_guy::kServoCalibration, currentQ)) {
-    Serial.println("Startup center-to-home sequence complete; demo button enabled.");
+    if (shy_guy::kBenchServoTestMode) {
+      Serial.println("TEMP BENCH OVERRIDE active: unloaded servo test only; do not use with robot links.");
+    } else {
+      Serial.println("Startup center-to-home sequence complete; demo button enabled.");
+    }
   } else {
     Serial.println("Servo output disabled: pin/calibration data is incomplete.");
   }
@@ -109,6 +138,17 @@ void loop() {
 
   if (!jointPlanner.plan(scenario, currentQ, configuredJointLimits(),
                          planResult)) {
+    Serial.print("Planner did not produce a converged path. Status: ");
+    Serial.println(static_cast<int>(planResult.status));
+    if (planResult.pathLength > 0) {
+      Serial.print("Streaming an attempted path for visualization only; raw waypoints: ");
+      Serial.println(planResult.pathLength);
+      if (!sendPlannedPath(state, scenario, planResult)) {
+        Serial.println("Attempted path stream was incomplete; start the host viewer on this USB serial port and try again.");
+      } else {
+        Serial.println("Attempted path sent. Servos were not commanded for this failed plan.");
+      }
+    }
     if (planResult.status == shy_guy::PlannerStatus::JointLimitViolation) {
       Serial.println("Planner rejected the starting pose: it is outside a configured DH joint limit.");
       return;
@@ -117,8 +157,6 @@ void loop() {
       Serial.println("Planner reached the goal tolerance but could not clear the modeled self-collision distance.");
       return;
     }
-    Serial.print("Planner did not produce a converged path. Status: ");
-    Serial.println(static_cast<int>(planResult.status));
     return;
   }
 

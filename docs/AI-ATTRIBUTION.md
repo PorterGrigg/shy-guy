@@ -160,3 +160,56 @@ Add entries for commands actually run. Include the exact command, purpose, and r
 - **Files created:** `firmware/host_viewer/path_viewer.py`, `firmware/host_viewer/requirements.txt`, `firmware/host_viewer/README.md`, `docs/Monday verification checklist.md`.
 - **Files updated:** `firmware/src/main.cpp`, `docs/PYTHON-TO-TEENSY-STAGES.md`, `docs/PYTHON-TO-TEENSY-FILE-MAP.md`, `docs/FIRMWARE-RUNTIME-GUIDE.md`.
 - **Commands run on host:** `rg -n "self\\.arm\\.|def (add_arm|add_marker|add_obstacle|update|hold)|class VizScene|class ArmMeshObject" 'previous code/visualization.py'; Get-Content 'previous code/visualization.py' | Select-Object -Skip 320 -First 45; Get-Content 'previous code/visualization.py' | Select-Object -Skip 570 -First 90; Get-Content -Raw firmware/calibration/README.md; Get-Content -Raw docs/UPLOAD-WORKFLOW.md | Select-Object -First 100` — inspected the viewer interface and existing hardware instructions. No dependencies installed, viewer run, build, upload, or hardware motion was performed.
+## 2026-12-05 — Add bounded servo endpoint calibration
+
+- **AI assistance:** Codex created a standalone Teensy calibration sketch that selects one servo at a time, starts with outputs detached, uses manual pulse increments, and requires explicit 100 µs bound widening from a conservative starting range.
+- **Human input:** The project uses a Teensy 4.1, four Smraza S51 9g servos, and pins D3–D6; the servos have been confirmed to have 180° travel. Hardware remains unavailable for bench validation.
+- **Review and verification:** Source was reviewed for bounded/manual-only movement, but the standalone sketch has not yet been compiled or tested on the Teensy.
+
+## 2026-12-05 — Correct hardware pin map and pulse endpoints
+
+- **Human input:** The user supplied the tested servo/button sketch and corrected the assignments: servo signals D2-D5, demo button D6; external 5 V servo supply with grounds tied together; 500 µs maps to 0° and 2500 µs maps to 180°.
+- **AI assistance:** Updated firmware pin constants, provisional servo configuration pulse endpoints, calibration project pin messages, upload/runtime/stage/file-map documentation, and the Monday checklist. Added `docs/HARDWARE-PIN-MAP.md` as the current wiring record. Marked pulse endpoint discovery unnecessary; DH q limits, joint direction, and home pose are still open.
+- **Review and verification:** The provided sketch's mapping was transcribed. Firmware and documents were searched for the previous pin assignments and corrected. The updated firmware has not yet been rebuilt or uploaded.
+- **History note:** Earlier attribution entries record the previous provisional assignments as they were communicated at that time; the hardware map above and `docs/HARDWARE-PIN-MAP.md` are the current assignments.
+
+## 2026-12-07 — Build the calibration direction-check firmware
+
+- **AI assistance:** Added the missing `<cstdint>` include to `firmware/calibration/src/main.cpp` so `std::uint8_t` is declared.
+- **Human verification:** The user built the `firmware/calibration/` PlatformIO project successfully for Teensy 4.1. PlatformIO generated `.pio/build/teensy41/firmware.hex`.
+- **Status:** The firmware has not been uploaded or tested on the Teensy/robot. The separate optional endpoint-check project remains unbuilt after its Servo library dependency was added.
+
+## 2026-12-07 — Add direct joint-angle serial console
+
+- **AI assistance:** Created `firmware/joint_angle_console/` as a separate Teensy 4.1 PlatformIO project. It accepts exactly four comma-separated servo shaft angles in the 0–180° range, maps them to the confirmed 500–2500 µs endpoints, validates all values before commanding, starts with outputs detached, and reports commanded values rather than measured positions.
+- **Human request:** The user wants a separate build for setting arm poses, checking servo motion, and assembling the robot at known servo angles.
+- **Human verification:** The user built the new PlatformIO project successfully for Teensy 4.1.
+- **Review and verification:** Project documentation was updated to explain the difference between servo shaft angles and DH q angles. The project has not yet been uploaded or tested on the robot.
+
+## 2026-12-07 — Add offline host-viewer replay
+
+- **AI assistance:** Added `--replay` and optional `--repeat` input to the PC viewer, reusing its existing serial CSV decoder. Added a sample version-1 path stream under `firmware/host_viewer/examples/` and documented offline launch instructions.
+- **Human request:** The user wants to preview and test the PC viewer before the Teensy is available.
+- **Review and verification:** The sample follows the firmware's `PATH_BEGIN`, indexed `PATH_Q`, and `PATH_END` format. The viewer has not yet been launched or exercised in this workspace; the sample path is illustrative and not planner-validated.
+
+## 2026-12-07 — Document viewer virtual environment setup
+
+- **Human input:** The viewer install attempt used `C:\LostApps\python.exe`, which has no `pip`; `numpy` was consequently unavailable to the viewer.
+- **AI assistance:** Updated the viewer README to create and use a project-local Windows virtual environment, identify installed Python runtimes, and select the venv interpreter in VS Code. Added a local `.gitignore` for `.venv` and Python cache files.
+- **Review and verification:** Python's Windows and venv documentation was consulted. Package installation and replay launch remain pending.
+
+## 2026-12-07 — Add paced mock-live viewer input
+
+- **AI assistance:** Added `--mock-live <path>` to feed sample protocol lines at a configurable interval through the same path decoder used by the viewer's `--port` serial mode. Documented the command and its limits: it checks incremental record reception and animation without exercising Windows COM access, USB, or firmware transmission.
+- **Human verification:** The user launched the offline replay successfully and shared a screenshot of the viewer rendering the path.
+- **Files updated:** `firmware/host_viewer/path_viewer.py`, `firmware/host_viewer/README.md`.
+- **Review and verification:** Reviewed the source diff. The mock-live command has not yet been run; no Teensy, serial port, firmware build, or hardware motion was involved.
+- **Correction:** The viewer already has live `--port COMx` support and the firmware already emits the matching versioned path records. The successful replay used a file source, so it did not test the serial port. The mock-live mode covers paced input through the shared decoder.
+
+## 2026-12-07 — Enable temporary unloaded-servo bench profile
+
+- **Human instruction:** The robot is not assembled; temporarily bypass the demo interlock to test the four servo outputs together.
+- **AI assistance:** Added an explicit `kBenchServoTestMode` override, temporary q ranges of -90° to +90° (stored in radians), forward bench mapping, and the confirmed 500–2500 µs pulse range. The target q=0 maps to 1500 µs. Kept `kHomePoseConfirmed=false`; the firmware announces the temporary bench override at startup. Comments and handoff notes say to disable the override and replace the bench mapping before robot assembly.
+- **Files updated:** `firmware/src/ServoConfig.h`, `firmware/src/main.cpp`, `docs/Monday handoff.md`.
+- **Build verification:** `C:\Users\porte\.platformio\penv\Scripts\platformio.exe run -d firmware` succeeded for Teensy 4.1 and generated `firmware/.pio/build/teensy41/firmware.hex` (FLASH code 51,992 bytes; RAM1 variables 89,760 bytes; RAM2 variables 12,416 bytes).
+- **Hardware status:** The firmware has not been uploaded or used to move the servos. Use only with unloaded, unattached servos.

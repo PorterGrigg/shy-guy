@@ -6,9 +6,9 @@
 
 namespace shy_guy {
 
-// Confirmed button pin. Wire the momentary switch between D2 and GND;
+// Confirmed button pin. Wire the momentary switch between D6 and GND;
 // INPUT_PULLUP makes a pressed button read LOW.
-constexpr std::uint8_t kDemoButtonPin = 2;
+constexpr std::uint8_t kDemoButtonPin = 6;
 constexpr std::uint32_t kButtonDebounceMs = 35;
 
 class DemoStateMachine {

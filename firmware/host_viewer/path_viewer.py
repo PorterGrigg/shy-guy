@@ -23,6 +23,17 @@ DH_ROWS = (
     (math.pi / 6.0, 0.0, 2.0, math.pi / 2.0),
 )
 
+PLANNER_STATUS_NAMES = {
+    0: "NotRun",
+    1: "Converged",
+    2: "MaxIterations",
+    3: "SingularSystem",
+    4: "InvalidInput",
+    5: "JointLimitViolation",
+    6: "SelfCollisionUnresolved",
+    7: "ObstacleCoincidence",
+}
+
 
 class DHArm:
     """Minimal SerialArm-compatible DH model for the supplied VizScene."""
@@ -92,30 +103,82 @@ def load_viz_scene(project_root: Path):
     return module.VizScene
 
 
-def decode_path_stream(port: serial.Serial, completed: queue.Queue) -> None:
+class ReplayPort:
+    """File-backed source for replay or paced, mock-live stream playback."""
+
+    def __init__(
+        self,
+        path: Path,
+        repeat: bool,
+        repeat_delay: float,
+        line_delay: float = 0.0,
+    ) -> None:
+        if not path.is_file():
+            raise FileNotFoundError(f"Replay file not found: {path}")
+        self.path = path
+        self.repeat = repeat
+        self.repeat_delay = repeat_delay
+        self.line_delay = line_delay
+        self.is_open = True
+        self._stream = path.open("rb")
+
+    def readline(self) -> bytes:
+        if not self.is_open:
+            return b""
+        if self.line_delay > 0.0:
+            time.sleep(self.line_delay)
+            if not self.is_open:
+                return b""
+        line = self._stream.readline()
+        if line or not self.repeat:
+            if not line:
+                self.close()
+            return line
+
+        self._stream.close()
+        time.sleep(self.repeat_delay)
+        if not self.is_open:
+            return b""
+        self._stream = self.path.open("rb")
+        return self._stream.readline()
+
+    def close(self) -> None:
+        self.is_open = False
+        if not self._stream.closed:
+            self._stream.close()
+
+
+def decode_path_stream(port: Any, completed: queue.Queue) -> None:
     pending: dict[str, Any] | None = None
     while port.is_open:
         try:
             raw = port.readline()
-        except serial.SerialException:
+        except (serial.SerialException, OSError):
             return
         if not raw:
             continue
 
         try:
             fields = raw.decode("ascii", errors="ignore").strip().split(",")
-            if fields[0] == "PATH_BEGIN" and len(fields) == 11:
+            if fields[0] == "PATH_BEGIN":
                 version = int(fields[1])
-                if version != 1:
-                    print(f"Ignoring unsupported path protocol version {version}.")
+                if version == 1 and len(fields) == 11:
+                    status = 1
+                    values_start = 4
+                elif version == 2 and len(fields) == 12:
+                    status = int(fields[4])
+                    values_start = 5
+                else:
+                    print(f"Ignoring unsupported or malformed path record version {version}.")
                     pending = None
                     continue
                 pending = {
                     "scenario": int(fields[2]),
                     "count": int(fields[3]),
-                    "goal_mm": tuple(float(value) for value in fields[4:7]),
-                    "obstacle_mm": tuple(float(value) for value in fields[7:10]),
-                    "radius_mm": float(fields[10]),
+                    "status": status,
+                    "goal_mm": tuple(float(value) for value in fields[values_start:values_start + 3]),
+                    "obstacle_mm": tuple(float(value) for value in fields[values_start + 3:values_start + 6]),
+                    "radius_mm": float(fields[values_start + 6]),
                     "waypoints": {},
                 }
             elif fields[0] == "PATH_Q" and len(fields) == 6 and pending:
@@ -156,19 +219,23 @@ def show_path(scene, arm: DHArm, path_line, packet: dict[str, Any], delay: float
 
     waypoints = packet["waypoints"]
     endpoint_path = np.asarray([arm.fk(q)[:3, 3] for q in waypoints])
+    converged = packet.get("status", 1) == 1
     path_line = gl.GLLinePlotItem(
         pos=endpoint_path,
-        color=(0.1, 0.25, 0.9, 1.0),
+        color=(0.1, 0.25, 0.9, 1.0) if converged else (1.0, 0.25, 0.1, 1.0),
         width=2,
         antialias=True,
         mode="line_strip",
     )
     scene.window.addItem(path_line)
 
+    status = packet.get("status", 1)
+    status_name = PLANNER_STATUS_NAMES.get(status, f"Unknown({status})")
+    kind = "planned path" if converged else "attempted path (not converged; servos not commanded)"
     print(
-        f"Displaying Test {packet['scenario']}: {len(waypoints)} waypoints; "
-        f"goal={packet['goal_mm']} mm, obstacle={packet['obstacle_mm']} mm, "
-        f"radius={packet['radius_mm']} mm"
+        f"Displaying Test {packet['scenario']} {kind}: {len(waypoints)} "
+        f"waypoints; planner status={status_name}; goal={packet['goal_mm']} mm, "
+        f"obstacle={packet['obstacle_mm']} mm, radius={packet['radius_mm']} mm"
     )
     for q in waypoints:
         if not scene.window.isVisible():
@@ -180,14 +247,62 @@ def show_path(scene, arm: DHArm, path_line, packet: dict[str, Any], delay: float
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Animate paths streamed from the Teensy over USB serial."
+        description="Animate paths from Teensy USB serial or an offline replay file."
     )
-    parser.add_argument("--port", required=True, help="Teensy serial port, e.g. COM5")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--port", help="Teensy serial port, e.g. COM5")
+    source.add_argument(
+        "--mock-live",
+        type=Path,
+        help="Pace records from a file as a mock incoming stream, without a COM port",
+    )
+    source.add_argument(
+        "--replay",
+        type=Path,
+        help="Read PATH_BEGIN/PATH_Q/PATH_END records from a CSV text file",
+    )
+    parser.add_argument(
+        "--repeat", action="store_true", help="Repeat the replay file until the viewer closes"
+    )
+    parser.add_argument(
+        "--replay-interval",
+        type=float,
+        default=1.0,
+        help="Pause in seconds between replay loops (default: 1.0)",
+    )
+    parser.add_argument(
+        "--mock-line-interval",
+        type=float,
+        default=0.02,
+        help="Delay between mock incoming lines in seconds (default: 0.02)",
+    )
     parser.add_argument("--baud", type=int, default=115200)
     parser.add_argument("--frame-delay", type=float, default=0.02)
     args = parser.parse_args()
     if args.frame_delay < 0.0:
         parser.error("--frame-delay must be nonnegative")
+    if args.replay_interval < 0.0:
+        parser.error("--replay-interval must be nonnegative")
+    if args.mock_line_interval < 0.0:
+        parser.error("--mock-line-interval must be nonnegative")
+    if args.repeat and args.replay is None and args.mock_live is None:
+        parser.error("--repeat can only be used with --replay or --mock-live")
+
+    try:
+        if args.replay is not None:
+            stream = ReplayPort(args.replay, args.repeat, args.replay_interval)
+        elif args.mock_live is not None:
+            stream = ReplayPort(
+                args.mock_live,
+                args.repeat,
+                args.replay_interval,
+                line_delay=args.mock_line_interval,
+            )
+        else:
+            stream = serial.Serial(args.port, args.baud, timeout=0.2)
+            stream.reset_input_buffer()
+    except (serial.SerialException, OSError) as error:
+        parser.error(str(error))
 
     project_root = Path(__file__).resolve().parents[2]
     VizScene = load_viz_scene(project_root)
@@ -196,16 +311,20 @@ def main() -> int:
     scene.add_arm(arm, q=np.zeros(arm.n), draw_frames=True)
 
     completed: queue.Queue = queue.Queue(maxsize=2)
-    port = serial.Serial(args.port, args.baud, timeout=0.2)
-    port.reset_input_buffer()
     reader = threading.Thread(
-        target=decode_path_stream, args=(port, completed), daemon=True
+        target=decode_path_stream, args=(stream, completed), daemon=True
     )
     reader.start()
 
     path_line = None
     try:
-        print("Waiting for a PATH_BEGIN record. Close the viewer window to exit.")
+        if args.replay is not None:
+            source_name = f"replay file {args.replay}"
+        elif args.mock_live is not None:
+            source_name = f"mock live stream from {args.mock_live}"
+        else:
+            source_name = f"serial port {args.port}"
+        print(f"Reading path records from {source_name}. Close the viewer window to exit.")
         while scene.window.isVisible():
             scene.app.processEvents()
             try:
@@ -216,7 +335,7 @@ def main() -> int:
     except KeyboardInterrupt:
         return 0
     finally:
-        port.close()
+        stream.close()
         if hasattr(scene, "close_viz"):
             scene.close_viz()
     return 0

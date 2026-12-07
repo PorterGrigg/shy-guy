@@ -2,7 +2,7 @@
 
 ## Project scope
 
-This project uses a Teensy 4.1 to control a four-joint robot with four Smraza SG90 9g micro servos marked S51. Four demo records hold a goal position and object position/radius; the object is the obstacle. A pushbutton advances the demo state. No onboard sensors are in scope. The DH table is in `previous code/exam_robot.py` and transcribed to `firmware/src/robot_model.h`; the physical scale is 40 mm per planner unit. Button pin D2 and servo signal pins D3-D6 are assigned in firmware. Confirm the physical home pose, servo supply, and calibrated joint-to-servo mapping before enabling motion. Do not guess those values.
+This project uses a Teensy 4.1 to control a four-joint robot with four Smraza SG90 9g micro servos marked S51. Four demo records hold a goal position and object position/radius; the object is the obstacle. A pushbutton advances the demo state. No onboard sensors are in scope. The DH table is in `previous code/exam_robot.py` and transcribed to `firmware/src/robot_model.h`; the physical scale is 40 mm per planner unit. The current pin map is servo signals D2-D5 for joints 1-4 and an active-low pushbutton on D6. The user-confirmed endpoint pulses are 500 µs for 0° and 2500 µs for 180°. Confirm the DH joint-angle ranges, per-joint direction, physical home pose, servo supply, and common ground before enabling motion. Do not guess those values.
 
 ## Working conventions
 

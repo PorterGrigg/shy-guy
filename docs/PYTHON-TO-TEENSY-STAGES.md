@@ -2,7 +2,7 @@
 
 This plan tracks the conversion of the robot's Python path planner into Teensy 4.1 firmware for four servo-driven joints. The user supplies the goal position and the object's position and radius; the object is the obstacle. There are no onboard sensors. A stage is complete only when its exit criteria are met and its outcome is recorded in `AI-ATTRIBUTION.md`.
 
-The confirmed hardware is a Teensy 4.1 and four Smraza SG90 9g micro servos marked S51. PlatformIO in VS Code is the planned toolchain (`teensy41`, Arduino framework). The arm DH table is present in `previous code/exam_robot.py`. The user clarified that 4 DH length units are 160 mm and 2 units are 80 mm, so one planner unit is 40 mm; this conflicts with the Python comment that says meters. Demo positions are stored in firmware and advanced by a button. Button pin D2 and servo signal pins D3-D6 are recorded; physical home pose, servo power, and servo calibration remain to be confirmed. The firmware preserves the planner's units and provides millimeter-to-model-unit conversion helpers.
+The confirmed hardware is a Teensy 4.1 and four Smraza SG90 9g micro servos marked S51. PlatformIO in VS Code is the planned toolchain (`teensy41`, Arduino framework). The arm DH table is present in `previous code/exam_robot.py`. The user clarified that 4 DH length units are 160 mm and 2 units are 80 mm, so one planner unit is 40 mm; this conflicts with the Python comment that says meters. Demo positions are stored in firmware and advanced by a button. The current pin map is button D6 and servo signals D2-D5. The user-provided test confirms 500 µs maps to 0° and 2500 µs maps to 180°; DH joint limits, per-joint direction, physical home pose, servo power, and common ground remain to be confirmed. The firmware preserves the planner's units and provides millimeter-to-model-unit conversion helpers.
 
 ### Source review so far
 
@@ -17,11 +17,11 @@ The confirmed hardware is a Teensy 4.1 and four Smraza SG90 9g micro servos mark
 - Demo code is separated into `DemoScenarios.*` (locations), `DemoStateMachine.*` (button-driven selection), `JointPlanner.*` (scenario to joint path), and `ServoController.*` plus `ServoConfig.h` (calibrated joint-angle to servo-pulse mapping). `main.cpp` coordinates these modules.
 - Demo states 0-3 now use the four requested Python cases converted to millimeters. Their start configurations in the Python tests are all `[0, 0, 0, 0]`.
 - During the button-driven sequence, startup commands the calibrated joint midpoints and then steps toward the configured home pose before button polling begins. `main.cpp` stores the last commanded joint angles for subsequent plans. The user confirmed that each demo should begin from the previous demo's finish position. The servos close their position loop internally, but the standard command interface does not return measured joint angles to the Teensy.
-- The button uses Teensy pin D2 with `INPUT_PULLUP` and active-low press detection. Servo signal pins D3-D6 map to joints 1-4. Servo output uses the Teensy `Servo` library's pulse-width interface, with all calibrations disabled until configured.
+- The button uses Teensy pin D6 with `INPUT_PULLUP` and active-low press detection. Servo signal pins D2-D5 map to joints 1-4. Servo output uses the Teensy `Servo` library's pulse-width interface; endpoint pulses are 500–2500 µs, while DH-angle limits, direction, and home pose remain unconfigured and output stays disabled.
 
 ## Stage 0 — Confirm hardware and development setup
 
-**Work:** Confirm the Teensy 4.1 and four S51 servos. Four demo records now supply object position/radius and goal position, selected by the button state machine. Use one planner length unit as 40 mm. Confirm the physical home pose, servo supply, common ground, and toolchain setup; button and servo signal assignments are D2 and D3-D6.
+**Work:** Confirm the Teensy 4.1 and four S51 servos. Four demo records now supply object position/radius and goal position, selected by the button state machine. Use one planner length unit as 40 mm. The user-provided test confirms pulse endpoints of 500 µs for 0° and 2500 µs for 180°. Confirm the physical home pose, DH joint limits and directions, servo supply, common ground, and toolchain setup; button and servo signal assignments are D6 and D2-D5.
 
 **Exit criteria:** Hardware inventory and wiring outline exist; DH model, 40 mm length scale, input/home-pose approach, wiring, and servo limits are recorded; board, framework, and upload method are configured; a basic blink or serial test builds and uploads successfully.
 
@@ -63,9 +63,9 @@ The confirmed hardware is a Teensy 4.1 and four Smraza SG90 9g micro servos mark
 
 ## Stage 7 — Bring up the servo interface independently
 
-**Work:** Use the standalone project in `firmware/calibration/` to verify each output channel individually inside its narrow test pulse window. Confirm joint direction, neutral position, valid pulse limits, startup behavior, and the project power arrangement.
+**Work:** Use `firmware/joint_angle_console/` to command servo shaft angles directly over serial for setup, assembly, accuracy checks, and selecting a home pose. The confirmed mapping is 500 µs for 0° and 2500 µs for 180°. Confirm each mounted joint's DH q direction and safe q limits; the console reports commanded targets, not measured angles. The narrow-window project in `firmware/calibration/` remains available for small one-joint direction checks.
 
-**Exit criteria:** All four servos move in the intended direction within agreed limits; the controller starts safely and does not reset under expected loads.
+**Exit criteria:** All four servos move in the intended direction within configured DH limits; home pose and startup behavior are confirmed, and the controller does not reset under expected loads.
 
 ## Stage 8 — Integrate supplied obstacle coordinates
 
@@ -101,14 +101,14 @@ The confirmed hardware is a Teensy 4.1 and four Smraza SG90 9g micro servos mark
 
 | Stage | Status | Evidence / notes |
 | --- | --- | --- |
-| 0. Hardware and setup | In progress | Teensy 4.1 and S51 servos confirmed; four scenarios, 40 mm model unit, D2 button, and D3-D6 servo signals recorded; home pose, power, and calibration remain open. |
+| 0. Hardware and setup | In progress | Teensy 4.1 and S51 servos confirmed; four scenarios, 40 mm model unit, D6 button, D2-D5 servo signals, and 500/2500 µs endpoint pulses recorded; home pose, power, DH-angle limits, and direction mapping remain open. |
 | 1. Python behavior | In progress | Planner and four-joint DH table reviewed; check the Python meter comment and obstacle-link model assumptions. |
 | 2. Architecture | In progress | Four scenario records, button FSM, joint planner, servo controller, and orchestration files are separated. |
 | 3. Logic port | In progress | Kinematics, model, and obstacle planner added; numerical comparison and build still needed. |
 | 4. DH joint limits | In progress | Planner now accepts calibrated ranges, applies a null-space limit-avoidance bias, and clamps updates; actual ranges and numerical validation remain open. |
 | 5. Self-collision avoidance | In progress | Nonadjacent link centerlines use closest-point repulsion with a centralized 40 mm clearance; numerical and hardware validation remain. |
-| 6. PC-side visualization | In progress | Host viewer, DH adapter, and versioned USB serial path protocol are in source; dependencies and runtime verification remain. |
-| 7. Servo bring-up | In progress | Standalone calibration project created; no physical servo checks performed yet. |
+| 6. PC-side visualization | In progress | Host viewer includes file replay and a sample protocol record for offline preview; Python dependencies and GUI runtime are unverified, and live serial transfer still needs hardware. |
+| 7. Servo bring-up | In progress | Direction-check firmware and direct-angle console both build; neither has been uploaded or physically checked. DH ranges, directions, and home pose remain open. |
 | 8. Obstacle decisions | Not started | Object position and radius are supplied by the user. |
 | 9. Four-joint integration | In progress | Orchestration and center-to-home startup sequence are connected; calibration and home confirmation keep outputs disabled. |
 | 10. Timing and robustness | Not started | |

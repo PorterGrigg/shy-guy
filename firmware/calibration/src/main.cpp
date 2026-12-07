@@ -1,17 +1,19 @@
 #include <Arduino.h>
 #include <Servo.h>
 
+#include <cstdint>
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
 
 namespace {
 
-constexpr std::uint8_t kJointPins[] = {3, 4, 5, 6};
+constexpr std::uint8_t kJointPins[] = {2, 3, 4, 5};
 constexpr std::size_t kJointCount = sizeof(kJointPins) / sizeof(kJointPins[0]);
 
-// Initial direction-check window around the nominal center pulse. This is a
-// deliberately narrow software limit, not a verified S51 endpoint range.
+// Deliberately narrow window around the nominal center pulse for checking
+// mounted-joint direction only. The project endpoints (500 us = 0 degrees,
+// 2500 us = 180 degrees) were confirmed separately by the user's test sketch.
 constexpr int kPulseMinUs = 1450;
 constexpr int kPulseCenterUs = 1500;
 constexpr int kPulseMaxUs = 1550;
@@ -49,7 +51,8 @@ void printHelp() {
   Serial.println("  status       show selected joint and current pulse");
   Serial.println("  detach       stop sending servo pulses");
   Serial.println("Initial pulse window: 1450..1550 us; step limit: 10 us.");
-  Serial.println("These are cautious test limits, not verified S51 endpoints.");
+  Serial.println("Project endpoints: 500 us = 0 deg; 2500 us = 180 deg.");
+  Serial.println("Use this narrow-window sketch for direction checks only.");
 }
 
 void selectJoint(long jointNumber) {
@@ -176,7 +179,7 @@ void setup() {
   Serial.begin(115200);
   Serial.println("Standalone Teensy 4.1 servo calibration tool");
   Serial.println("No servo signals are sent until you select a joint.");
-  Serial.println("Button pin D2 is unused. Joint signals: D3-D6.");
+  Serial.println("Button pin D6 is unused. Joint signals: D2-D5.");
   printHelp();
 }
 

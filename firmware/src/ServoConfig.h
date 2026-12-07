@@ -6,20 +6,21 @@
 
 namespace shy_guy {
 
-// Joint 1-4 signal pins are D3-D6. minJointRadians/maxJointRadians are the
-// allowed q ranges for the robot's DH model, in radians; they are not assumed
-// to be 0-180 or the servo's raw shaft-angle coordinates. Calibrate those q
-// endpoints against pulse widths after testing each mounted joint. Outputs
-// stay disabled while calibrated is false.
+// TEMPORARY UNASSEMBLED-SERVO BENCH TEST PROFILE. This explicit override lets
+// the main firmware attach unloaded servos for an electronics/motion test.
+// These symmetric +/-90-degree q ranges are a convenient bench mapping only;
+// they are NOT calibrated DH limits or valid robot settings. Set this override
+// false and replace the test mappings before attaching links or running demos.
+constexpr bool kBenchServoTestMode = true;
 const std::array<ServoCalibration, kJointCount> kServoCalibration{{
-    {3, 0.0f, 0.0f, 0, 0, false, false},
-    {4, 0.0f, 0.0f, 0, 0, false, false},
-    {5, 0.0f, 0.0f, 0, 0, false, false},
-    {6, 0.0f, 0.0f, 0, 0, false, false},
+    {2, -1.5707963f, 1.5707963f, 500, 2500, false, true},
+    {3, -1.5707963f, 1.5707963f, 500, 2500, false, true},
+    {4, -1.5707963f, 1.5707963f, 500, 2500, false, true},
+    {5, -1.5707963f, 1.5707963f, 500, 2500, false, true},
 }};
 
-// Set true only after the arm's physical startup pose is established and
-// represented by this joint-angle vector.
+// q=0 maps to the 1500 us midpoint. This neutral bench target is not a
+// physically confirmed robot home pose.
 constexpr bool kHomePoseConfirmed = false;
 const JointAngles kHomePose{{0.0f, 0.0f, 0.0f, 0.0f}};
 
