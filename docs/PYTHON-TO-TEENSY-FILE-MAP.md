@@ -29,13 +29,14 @@ This guide explains how the Python prototype is divided across the Teensy 4.1 fi
 
 ## Planner behavior carried over
 
-- Goal-position tolerance: `1e-4` model units.
+- Goal-position tolerance: 4 mm (`0.1` model units at 40 mm per model unit).
 - Attraction gain: `0.03`; damped-Jacobian constant: `0.1`.
 - Obstacle repulsion gain: `0.2`; repulsion damping: `0.05`; collision buffer: `0.2` model units.
-- Repulsion samples the link between frames 2–3 at 20 divisions and frames 3–4 at 10 divisions, matching the Python routine's final-two-segment coverage.
+- Obstacle repulsion samples base-to-frame 1 and frame 2-to-3 at 20 divisions, plus frame 3-to-4 at 10 divisions; the second DH row has zero translation. The obstacle buffer is 8 mm.
 - Each joint update is capped at `pi/200` radians; maximum planner iterations: 5001.
 - Joint-limit avoidance uses the q bounds from `ServoConfig.h`. A soft repulsion starts inside 10% of each joint's configured range and is projected into the damped position-Jacobian null space; each update is also hard-clamped to the min/max q values. The margin and gain need numerical tuning and validation.
-- Self-collision avoidance checks closest points on nonadjacent DH-frame-origin link segments (pairs 0–2, 0–3, and 1–3). A relative Jacobian generates repulsion inside the configured centerline clearance from `kLinkSelfCollisionClearanceMillimeters` in `robot_model.h` (currently 40 mm). This centerline model does not include servo horns, brackets, or wiring.
+- Obstacle avoidance samples the three nonzero modeled centerline segments (base-to-frame 1, frame 2-to-3, and frame 3-to-4) against the obstacle sphere with an 8 mm buffer. The second DH row has zero translation.
+- Self-collision avoidance checks closest points on nonadjacent DH-frame-origin link segments (pairs 0–2, 0–3, and 1–3). A relative Jacobian begins repulsion 8 mm before the configured 40 mm hard centerline clearance from `kLinkSelfCollisionClearanceMillimeters` in `robot_model.h`; four samples along each capped joint step plus backtracking preserve the hard clearance. If the starting pose is already inside the clearance, steps may improve but not worsen those pairs. Adjacent pairs are excluded. This centerline model does not include servo horns, brackets, or wiring.
 - Self-collision repulsion participates in convergence: if the goal tolerance is reached while a nonadjacent pair is still inside the modeled clearance, planning continues; if that condition remains unresolved at the iteration limit, the path is rejected.
 - The port retains the Python routine's temporary obstacle Jacobian DH tables and its small aligned-x/y escape step. These are carried-over behaviors, not a new collision model.
 - Paths use a fixed buffer of up to 5003 joint configurations instead of Python list growth.

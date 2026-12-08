@@ -260,6 +260,112 @@ inline bool closestPointsOnSegments(const Vec3& startA, const Vec3& endA,
   return true;
 }
 
+constexpr std::size_t kNonAdjacentSelfCollisionPairCount =
+    (kJointCount - 1) * (kJointCount - 2) / 2;
+using SelfCollisionDistances =
+    std::array<float, kNonAdjacentSelfCollisionPairCount>;
+
+inline bool nonAdjacentLinkDistances(const JointAngles& q,
+                                     SelfCollisionDistances& distances) {
+  std::array<Vec3, kJointCount + 1> frameOrigins{};
+  for (std::size_t frame = 1; frame <= kJointCount; ++frame) {
+    Mat4 transform{};
+    if (!forwardKinematics(kRobotDh, q, transform, frame)) {
+      return false;
+    }
+    frameOrigins[frame] = endPosition(transform);
+  }
+
+  std::size_t pairIndex = 0;
+  for (std::size_t linkA = 0; linkA < kJointCount; ++linkA) {
+    for (std::size_t linkB = linkA + 2; linkB < kJointCount; ++linkB) {
+      float fractionA = 0.0f;
+      float fractionB = 0.0f;
+      Vec3 pointA{};
+      Vec3 pointB{};
+      closestPointsOnSegments(frameOrigins[linkA], frameOrigins[linkA + 1],
+                              frameOrigins[linkB], frameOrigins[linkB + 1],
+                              fractionA, fractionB, pointA, pointB);
+      distances[pairIndex++] = norm(subtract(pointA, pointB));
+    }
+  }
+  return pairIndex == distances.size();
+}
+
+inline bool respectsSelfCollisionHardStops(
+    const SelfCollisionDistances& candidate,
+    const SelfCollisionDistances& current, float clearance) {
+  constexpr float kDistanceRoundoffTolerance = 1.0e-5f;
+  for (std::size_t pair = 0; pair < candidate.size(); ++pair) {
+    // A valid pose cannot cross the hard clearance. If a start pose is already
+    // inside it, allow only steps that do not worsen that pair's separation.
+    const float requiredDistance =
+        current[pair] >= clearance ? clearance : current[pair];
+    if (candidate[pair] + kDistanceRoundoffTolerance < requiredDistance) {
+      return false;
+    }
+  }
+  return true;
+}
+
+inline bool selfCollisionStepPathIsSafe(
+    const JointAngles& currentQ, const JointAngles& proposedQ,
+    const SelfCollisionDistances& current, float clearance, float fraction) {
+  // Check the swept joint-space segment, not only its endpoint. Planner joint
+  // steps are already capped at about 0.9 degrees; four subdivisions give a
+  // finer clearance check while keeping Teensy computation bounded.
+  constexpr std::size_t kSweptStepSamples = 4;
+  for (std::size_t sample = 1; sample <= kSweptStepSamples; ++sample) {
+    const float sampleFraction =
+        fraction * static_cast<float>(sample) / kSweptStepSamples;
+    JointAngles trial{};
+    for (std::size_t joint = 0; joint < kJointCount; ++joint) {
+      trial[joint] = currentQ[joint] +
+                     sampleFraction * (proposedQ[joint] - currentQ[joint]);
+    }
+    SelfCollisionDistances trialDistances{};
+    if (!nonAdjacentLinkDistances(trial, trialDistances) ||
+        !respectsSelfCollisionHardStops(trialDistances, current, clearance)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+inline bool constrainSelfCollisionStep(const JointAngles& currentQ,
+                                       const JointAngles& proposedQ,
+                                       const SelfCollisionDistances& current,
+                                       float clearance,
+                                       JointAngles& constrainedQ) {
+  if (selfCollisionStepPathIsSafe(currentQ, proposedQ, current, clearance,
+                                  1.0f)) {
+    constrainedQ = proposedQ;
+    return true;
+  }
+
+  // Backtrack the small joint update to the furthest state that respects all
+  // pairwise hard stops. The planner step cap keeps this interpolation local.
+  float safeFraction = 0.0f;
+  float unsafeFraction = 1.0f;
+  constexpr std::size_t kBacktrackingIterations = 10;
+  for (std::size_t iteration = 0; iteration < kBacktrackingIterations;
+       ++iteration) {
+    const float fraction = 0.5f * (safeFraction + unsafeFraction);
+    if (selfCollisionStepPathIsSafe(currentQ, proposedQ, current, clearance,
+                                    fraction)) {
+      safeFraction = fraction;
+    } else {
+      unsafeFraction = fraction;
+    }
+  }
+
+  for (std::size_t joint = 0; joint < kJointCount; ++joint) {
+    constrainedQ[joint] = currentQ[joint] +
+                          safeFraction * (proposedQ[joint] - currentQ[joint]);
+  }
+  return true;
+}
+
 inline bool linkPointJacobian(const Vec3& point, const JointAngles& q,
                               std::size_t linkIndex,
                               PositionJacobian& jacobian) {
@@ -344,7 +450,10 @@ inline bool totalSelfCollisionRepulsion(const JointAngles& q,
       const float distance = norm(separation);
       minimumDistance = std::fmin(minimumDistance, distance);
       const float clearance = selfCollisionClearanceModelUnits();
-      if (distance >= clearance) {
+      const float repulsionMargin = millimetersToModelUnits(
+          kLinkSelfCollisionRepulsionMarginMillimeters);
+      const float repulsionStart = clearance + repulsionMargin;
+      if (distance >= repulsionStart) {
         continue;
       }
       if (distance < 1.0e-7f) {
@@ -353,8 +462,7 @@ inline bool totalSelfCollisionRepulsion(const JointAngles& q,
       } else {
         separation = scale(separation, 1.0f / distance);
       }
-      const float magnitude =
-          (clearance - distance) / clearance;
+      const float magnitude = (repulsionStart - distance) / repulsionMargin;
       const Vec3 repulsion = scale(separation, magnitude);
 
       PositionJacobian jacobianA{};
@@ -461,7 +569,8 @@ inline bool accumulateRepulsion(const PositionJacobianFor<4>& jacobian,
 }
 
 inline bool addSegmentRepulsion(const Vec3& start, const Vec3& end,
-                                std::size_t divisions, bool useFirstJacobian,
+                                std::size_t divisions,
+                                std::size_t linkIndex,
                                 const JointAngles& q, const PlannerInput& input,
                                 JointAngles& total, PlannerStatus& failure) {
   constexpr float kBuffer = 0.2f;
@@ -479,7 +588,19 @@ inline bool addSegmentRepulsion(const Vec3& start, const Vec3& end,
       failure = PlannerStatus::ObstacleCoincidence;
       return false;
     }
-    if (useFirstJacobian) {
+    if (linkIndex <= 1) {
+      PositionJacobian jacobian{};
+      JointAngles update{};
+      if (!linkPointJacobian(point, q, linkIndex, jacobian) ||
+          !dampedJacobianUpdate(jacobian, scale(repulsion, 0.2f), 0.05f,
+                                update)) {
+        failure = PlannerStatus::SingularSystem;
+        return false;
+      }
+      for (std::size_t joint = 0; joint < kJointCount; ++joint) {
+        total[joint] += update[joint];
+      }
+    } else if (linkIndex == 2) {
       PositionJacobianFor<3> jacobian{};
       if (!pointJacobian34(point, q, jacobian) ||
           !accumulateRepulsion(jacobian, repulsion, 0.05f, total)) {
@@ -502,20 +623,26 @@ inline bool totalObstacleRepulsion(const JointAngles& q,
                                    const PlannerInput& input,
                                    JointAngles& total,
                                    PlannerStatus& failure) {
+  Mat4 frame1{};
   Mat4 frame2{};
   Mat4 frame3{};
   Mat4 frame4{};
-  if (!forwardKinematics(kRobotDh, q, frame2, 2) ||
+  if (!forwardKinematics(kRobotDh, q, frame1, 1) ||
+      !forwardKinematics(kRobotDh, q, frame2, 2) ||
       !forwardKinematics(kRobotDh, q, frame3, 3) ||
       !forwardKinematics(kRobotDh, q, frame4, 4)) {
     return false;
   }
 
   total.fill(0.0f);
-  return addSegmentRepulsion(endPosition(frame2), endPosition(frame3), 20,
-                             true, q, input, total, failure) &&
+  // The second DH row has zero translation. Check the three modeled physical
+  // segments: base-to-frame1, frame2-to-frame3, and frame3-to-frame4.
+  return addSegmentRepulsion({0.0f, 0.0f, 0.0f}, endPosition(frame1), 20,
+                             0, q, input, total, failure) &&
+         addSegmentRepulsion(endPosition(frame2), endPosition(frame3), 20,
+                             2, q, input, total, failure) &&
          addSegmentRepulsion(endPosition(frame3), endPosition(frame4), 10,
-                             false, q, input, total, failure);
+                             3, q, input, total, failure);
 }
 
 inline bool positionError(const JointAngles& q, const Vec3& target,
@@ -592,7 +719,10 @@ inline bool computeRobotPath(const PlannerInput& input,
     return false;
   }
 
-  constexpr float kTolerance = 1.0e-4f;
+  // Stop when the modeled endpoint is within 4 mm of the target.
+  constexpr float kGoalToleranceMillimeters = 4.0f;
+  constexpr float kTolerance =
+      kGoalToleranceMillimeters / kMillimetersPerModelUnit;
   constexpr float kAttractionGain = 0.03f;
   constexpr float kAttractionDamping = 0.1f;
   constexpr float kJointStepLimit = kPi / 200.0f;
@@ -636,17 +766,29 @@ inline bool computeRobotPath(const PlannerInput& input,
       return false;
     }
 
+    SelfCollisionDistances currentPairDistances{};
+    if (!nonAdjacentLinkDistances(q, currentPairDistances)) {
+      result.status = PlannerStatus::InvalidInput;
+      return false;
+    }
+
     const JointAngles previous = q;
+    JointAngles proposed = q;
     for (std::size_t i = 0; i < kJointCount; ++i) {
-      q[i] += attraction[i] + repulsion[i] + selfCollisionRepulsion[i] +
-              projectedLimitRepulsion[i];
-      const float change = q[i] - previous[i];
+      proposed[i] += attraction[i] + repulsion[i] + selfCollisionRepulsion[i] +
+                     projectedLimitRepulsion[i];
+      const float change = proposed[i] - previous[i];
       if (std::fabs(change) >= kJointStepLimit) {
-        q[i] = previous[i] + (change < 0.0f ? -kJointStepLimit
-                                             : kJointStepLimit);
+        proposed[i] = previous[i] + (change < 0.0f ? -kJointStepLimit
+                                                    : kJointStepLimit);
       }
-      q[i] = clampToRange(q[i], input.jointLimits[i].minRadians,
-                          input.jointLimits[i].maxRadians);
+      proposed[i] = clampToRange(proposed[i], input.jointLimits[i].minRadians,
+                                 input.jointLimits[i].maxRadians);
+    }
+    if (!constrainSelfCollisionStep(previous, proposed, currentPairDistances,
+                                    selfCollisionClearanceModelUnits(), q)) {
+      result.status = PlannerStatus::InvalidInput;
+      return false;
     }
 
     if (result.pathLength >= kMaxPathPoints) {

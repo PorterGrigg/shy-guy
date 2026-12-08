@@ -19,13 +19,13 @@ The current pin and pulse record is [Hardware Pin Map](HARDWARE-PIN-MAP.md).
 
 - The separate `firmware/joint_angle_console/` PlatformIO project now builds successfully for Teensy 4.1. It has not been uploaded or tested on hardware yet.
 
-- The main demo firmware was rebuilt successfully for Teensy 4.1 with the temporary bench override on 2026-12-07. It has not yet been uploaded or tested with the servos.
+- The main demo firmware was rebuilt successfully for Teensy 4.1 with the temporary bench override, protocol-v2 attempt telemetry, and 4 mm goal tolerance on 2026-12-07. The latest build has not yet been uploaded or evaluated on the servos.
 - `firmware/src/DemoStateMachine.h` now assigns the button to D6.
 - `firmware/src/ServoConfig.h` maps joints to D2-D5 and contains the confirmed 500/2500 µs endpoints. It currently has an explicit **temporary unassembled-servo bench override**: each bench q range is -90°..+90° (radians in code), direction is forward, the bench mapping entries are enabled, and the target q is zero. `kHomePoseConfirmed` remains false; `kBenchServoTestMode` is what temporarily permits startup. The firmware prints a bench-only warning. This profile is not calibrated for the assembled robot. Set `kBenchServoTestMode` false and replace the bench mappings with measured limits/directions/home pose before attaching links or running the robot demo.
 - `firmware/calibration/` direction-check project now builds successfully for Teensy 4.1 and generates `.pio/build/teensy41/firmware.hex`. This was a build only; it has not been uploaded or checked on hardware.
 - The separate optional `firmware/calibration_endpoint/` project previously failed because PlatformIO could not find `Servo.h`. The Servo dependency was added afterward, but that optional project has not been rebuilt.
 - The user installed the viewer dependencies into `firmware/host_viewer/.venv` and confirmed that offline replay opens and renders the sample path. `PyOpenGL` was added to `requirements.txt` after the initial missing-`OpenGL` import error.
-- The viewer already supports live `--port COMx` input, and firmware sends versioned `PATH_BEGIN`/`PATH_Q`/`PATH_END` records over USB serial. Live Teensy transfer has not been tried. A `--mock-live examples/sample_path.csv --repeat` mode is now available to feed records gradually through the same decoder without a COM port; that new mode still needs to be launched once.
+- The viewer already supports live `--port COMx` input. Firmware protocol v2 includes planner status and sends up to 400 sampled joint states for both converged plans and failed attempts; failed attempts display red and are not executed by servos. The planner checks the three nonzero modeled DH segments against the obstacle and begins nonadjacent-link repulsion at 48 mm with a 40 mm hard boundary. The latest Teensy build succeeded on 2026-12-07 but still needs upload and physical inspection. A `--mock-live examples/sample_path.csv --repeat` mode remains available for PC-only viewer input.
 - Nothing has been uploaded to or tested on the Teensy/robot in this work session.
 
 ## Calibration status

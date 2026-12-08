@@ -15,6 +15,8 @@ constexpr float kMillimetersPerModelUnit = 40.0f;
 // Minimum separation between modeled nonadjacent link centerlines.
 // Change this one robot-geometry setting to tune self-collision clearance.
 constexpr float kLinkSelfCollisionClearanceMillimeters = 40.0f;
+// Begin soft self-collision repulsion this far before the hard clearance.
+constexpr float kLinkSelfCollisionRepulsionMarginMillimeters = 8.0f;
 
 inline float millimetersToModelUnits(float millimeters) {
   return millimeters / kMillimetersPerModelUnit;

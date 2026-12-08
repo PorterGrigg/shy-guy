@@ -20,7 +20,7 @@ Use the same virtual-environment Python for the live viewer:
 .\.venv\Scripts\python.exe path_viewer.py --port COM5
 ```
 
-Replace `COM5` with the Teensy's port. Close PlatformIO/Arduino Serial Monitor first because the viewer needs exclusive access to that port. `--baud` defaults to 115200 and `--frame-delay` defaults to 0.02 seconds.
+Replace `COM5` with the Teensy's port. Close PlatformIO/Arduino Serial Monitor first because the viewer needs exclusive access to that port. `--baud` defaults to 115200 and `--frame-delay` defaults to 0.01 seconds per displayed joint state, about twice the previous animation speed.
 
 ## Offline replay without a Teensy
 
@@ -62,19 +62,31 @@ continuously replay the mock stream.
 
 ## Serial format
 
-The firmware streams a versioned CSV record after a successful plan:
+The firmware streams a versioned CSV record for a converged plan or a failed
+planner attempt that produced at least one joint state. Version 2 includes the
+numeric planner status before the goal coordinates:
 
 ```text
-PATH_BEGIN,1,<scenario>,<count>,<goal-x-mm>,<goal-y-mm>,<goal-z-mm>,<obstacle-x-mm>,<obstacle-y-mm>,<obstacle-z-mm>,<radius-mm>
+PATH_BEGIN,2,<scenario>,<count>,<planner-status>,<goal-x-mm>,<goal-y-mm>,<goal-z-mm>,<obstacle-x-mm>,<obstacle-y-mm>,<obstacle-z-mm>,<radius-mm>
 PATH_Q,<index>,<q1-rad>,<q2-rad>,<q3-rad>,<q4-rad>
 ...
 PATH_END
 ```
 
-The viewer ignores ordinary firmware diagnostics. It discards incomplete records, which can occur if the USB transmit buffer has no reader. The firmware checks available transmit space before each line so telemetry will not wait indefinitely for a viewer.
+The viewer also accepts version 1 records, including the supplied sample file.
+Status 1 is `Converged`; status 2 is `MaxIterations`. Other values match the
+`PlannerStatus` enum in `firmware/src/planner.h`. Failed attempts are drawn in
+red, labeled as not converged, and are not executed by the servos. To keep a
+long attempt responsive, the Teensy sends at most 400 evenly spaced samples,
+including the first and last attempted joint states. Keep the viewer connected
+to the Teensy's USB serial port while pressing the demo button.
+
+The viewer ignores ordinary firmware diagnostics and discards incomplete path
+records. The firmware waits briefly for transmit space per line, then abandons
+telemetry if the host is not reading; it does not wait indefinitely.
 
 ## Current limits
 
-- Servo output still requires the four calibrated `ServoConfig.h` entries and a confirmed home pose. The demo currently skips planning while the servo controller is not ready, so actual Teensy-generated paths are available after those settings are completed.
+- The firmware can stream a non-converged attempt for visualization, but it only commands servos for converged plans. The current firmware bench override is for unattached servos only; it is not robot calibration.
 - The viewer's arm model uses the same four DH rows and 40 mm planner scale as `robot_model.h`.
 - The viewer uses the supplied PySide6/PyQtGraph implementation. Install the listed dependencies before running either live serial mode or offline replay. Offline replay does not need a Teensy or COM port.

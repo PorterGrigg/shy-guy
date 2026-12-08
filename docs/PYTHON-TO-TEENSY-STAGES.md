@@ -51,7 +51,7 @@ The confirmed hardware is a Teensy 4.1 and four Smraza SG90 9g micro servos mark
 
 ## Stage 5 — Avoid self-collision between nonadjacent links
 
-**Work:** Detect close approaches between nonadjacent arm-link centerlines using their closest segment points. Convert the separation direction through a relative point Jacobian into joint repulsion, while excluding adjacent link pairs that meet at a joint. The minimum centerline separation is set by the single `kLinkSelfCollisionClearanceMillimeters` value in `firmware/src/robot_model.h`; it is currently 40 mm and is converted using the model's millimeter scale.
+**Work:** Detect close approaches between nonadjacent arm-link centerlines using their closest segment points. Convert the separation direction through a relative point Jacobian into joint repulsion, while excluding adjacent link pairs that meet at a joint. Begin repulsion 8 mm before the hard minimum centerline separation, set by `kLinkSelfCollisionClearanceMillimeters` in `firmware/src/robot_model.h` (currently 40 mm). Check four points along each capped joint step and backtrack at the hard boundary; allow an already-violating starting pose to move outward without worsening any violating pair. Obstacle checks sample the three nonzero modeled centerline segments (base-to-frame 1, frame 2-to-3, and frame 3-to-4); the second DH row has zero translation.
 
 **Exit criteria:** The link model includes the relevant arm geometry and clearance; tested plans do not cross or violate that clearance, and difficult or already-intersecting configurations fail or recover safely. Validate the self-collision term against representative paths before enabling hardware motion.
 

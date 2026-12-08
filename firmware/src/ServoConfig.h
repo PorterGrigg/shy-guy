@@ -6,22 +6,20 @@
 
 namespace shy_guy {
 
-// TEMPORARY UNASSEMBLED-SERVO BENCH TEST PROFILE. This explicit override lets
-// the main firmware attach unloaded servos for an electronics/motion test.
-// These symmetric +/-90-degree q ranges are a convenient bench mapping only;
-// they are NOT calibrated DH limits or valid robot settings. Set this override
-// false and replace the test mappings before attaching links or running demos.
-constexpr bool kBenchServoTestMode = true;
+// Measured servo shaft angles at DH q=0 are 90, 5, 90, and 160 degrees.
+// Directions for increasing q are reversed on joints 1 and 4. The safe q
+// ranges below map through each joint's pulse endpoints, including the 5-degree
+// joint-2 zero offset (556 us at q=0).
+constexpr bool kBenchServoTestMode = false;
 const std::array<ServoCalibration, kJointCount> kServoCalibration{{
-    {2, -1.5707963f, 1.5707963f, 500, 2500, false, true},
-    {3, -1.5707963f, 1.5707963f, 500, 2500, false, true},
+    {2, -1.5707963f, 1.5707963f, 500, 2500, true, true},
+    {3, 0.0f, 3.0543262f, 556, 2500, false, true},
     {4, -1.5707963f, 1.5707963f, 500, 2500, false, true},
-    {5, -1.5707963f, 1.5707963f, 500, 2500, false, true},
+    {5, -0.3490659f, 2.7925268f, 500, 2500, true, true},
 }};
 
-// q=0 maps to the 1500 us midpoint. This neutral bench target is not a
-// physically confirmed robot home pose.
-constexpr bool kHomePoseConfirmed = false;
+// The user confirmed the physical DH q=0 pose as the desired startup home.
+constexpr bool kHomePoseConfirmed = true;
 const JointAngles kHomePose{{0.0f, 0.0f, 0.0f, 0.0f}};
 
 }  // namespace shy_guy

@@ -213,3 +213,33 @@ Add entries for commands actually run. Include the exact command, purpose, and r
 - **Files updated:** `firmware/src/ServoConfig.h`, `firmware/src/main.cpp`, `docs/Monday handoff.md`.
 - **Build verification:** `C:\Users\porte\.platformio\penv\Scripts\platformio.exe run -d firmware` succeeded for Teensy 4.1 and generated `firmware/.pio/build/teensy41/firmware.hex` (FLASH code 51,992 bytes; RAM1 variables 89,760 bytes; RAM2 variables 12,416 bytes).
 - **Hardware status:** The firmware has not been uploaded or used to move the servos. Use only with unloaded, unattached servos.
+
+## 2026-12-07 — Stream non-converged planner attempts to the viewer
+
+- **User request:** When planning fails with `MaxIterations`, still show the attempted joint-angle path in the PC viewer.
+- **AI assistance:** Added protocol version 2 with planner status, streamed up to 400 evenly spaced attempted joint states including the first and last, and added bounded serial backpressure. The firmware never executes a failed attempt. Updated the viewer to accept v1 and v2, label planner status, and draw non-converged attempts in red.
+- **Files updated:** `firmware/src/main.cpp`, `firmware/host_viewer/path_viewer.py`, `firmware/host_viewer/README.md`.
+- **Build verification:** `C:\Users\porte\.platformio\penv\Scripts\platformio.exe run -d firmware` succeeded for Teensy 4.1 and generated `firmware/.pio/build/teensy41/firmware.hex` (FLASH code 52,248 bytes; RAM1 variables 89,760 bytes; RAM2 variables 12,416 bytes).
+- **Hardware/viewer status:** The updated firmware has not been uploaded. The viewer has not yet received this protocol v2 stream from the Teensy.
+
+## 2026-12-07 — Improve goal visibility and replay speed
+
+- **User request:** Make the goal easier to see and make path replay about twice as fast.
+- **AI assistance:** Increased the goal marker radius from 0.1 to 0.3 model units (4 mm to 12 mm at the viewer scale) and reduced the default frame delay from 0.02 to 0.01 seconds per displayed joint state. Updated the host viewer README.
+- **Files updated:** `firmware/host_viewer/path_viewer.py`, `firmware/host_viewer/README.md`.
+- **Review and verification:** Source/documentation edits only; the updated viewer has not been launched in this turn.
+
+## 2026-12-07 — Set planner goal tolerance to 4 mm
+
+- **User decision:** Use a 4 mm endpoint tolerance at the project's 40 mm/model-unit scale.
+- **AI assistance:** Replaced the planner's `1e-4` model-unit goal threshold (0.004 mm) with a named 4 mm value converted to 0.1 model units. The independent modeled 40 mm nonadjacent-link clearance requirement remains active.
+- **Files updated:** `firmware/src/planner.h`, `docs/PYTHON-TO-TEENSY-FILE-MAP.md`.
+- **Build verification:** `C:\Users\porte\.platformio\penv\Scripts\platformio.exe run -d firmware` succeeded for Teensy 4.1 and generated `firmware/.pio/build/teensy41/firmware.hex` (FLASH code 52,248 bytes; RAM1 variables 89,760 bytes; RAM2 variables 12,416 bytes). The new build has not been uploaded or evaluated on the arm.
+
+## 2026-12-07 — Expand obstacle links and harden self-collision clearance
+
+- **User decisions:** Include links 2–4 in obstacle checks. Begin self-collision repulsion 8 mm before the 40 mm clearance and enforce 40 mm as a hard planner boundary.
+- **AI assistance:** Expanded obstacle checks to the three nonzero DH centerline segments (base-to-frame 1, frame 2-to-3, frame 3-to-4; DH row 2 has zero translation); widened self-collision repulsion to the 48 mm zone; added four clearance checks along each capped joint step and backtracking so safe planner steps preserve 40 mm. If a start pose is already inside clearance, the step guard allows improvement but prevents worsening pair distances. Updated the runtime guide, file map, and Stage 5 description.
+- **Files updated:** `firmware/src/planner.h`, `firmware/src/robot_model.h`, `docs/FIRMWARE-RUNTIME-GUIDE.md`, `docs/PYTHON-TO-TEENSY-FILE-MAP.md`, `docs/PYTHON-TO-TEENSY-STAGES.md`.
+- **Build verification:** `C:\Users\porte\.platformio\penv\Scripts\platformio.exe run -d firmware` succeeded for Teensy 4.1 and generated `firmware/.pio/build/teensy41/firmware.hex` (FLASH code 54,872 bytes; RAM1 variables 89,760 bytes; RAM2 variables 12,416 bytes).
+- **Validation status:** No numerical path tests or robot-motion validation were performed. Upload and inspect attempted paths before enabling assembled-robot motion.

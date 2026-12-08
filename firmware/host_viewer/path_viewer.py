@@ -214,7 +214,7 @@ def show_path(scene, arm: DHArm, path_line, packet: dict[str, Any], delay: float
     goal = np.asarray(packet["goal_mm"], dtype=float) / 40.0
     obstacle = np.asarray(packet["obstacle_mm"], dtype=float) / 40.0
     radius = packet["radius_mm"] / 40.0
-    scene.add_marker(goal, radius=0.1)
+    scene.add_marker(goal, radius=0.3)
     scene.add_obstacle(obstacle, rad=radius)
 
     waypoints = packet["waypoints"]
@@ -277,7 +277,12 @@ def main() -> int:
         help="Delay between mock incoming lines in seconds (default: 0.02)",
     )
     parser.add_argument("--baud", type=int, default=115200)
-    parser.add_argument("--frame-delay", type=float, default=0.02)
+    parser.add_argument(
+        "--frame-delay",
+        type=float,
+        default=0.01,
+        help="Seconds between displayed joint states (default: 0.01)",
+    )
     args = parser.parse_args()
     if args.frame_delay < 0.0:
         parser.error("--frame-delay must be nonnegative")
