@@ -265,6 +265,20 @@ constexpr std::size_t kNonAdjacentSelfCollisionPairCount =
 using SelfCollisionDistances =
     std::array<float, kNonAdjacentSelfCollisionPairCount>;
 
+// Links separated only by a zero-length link (DH row 2 has no translation)
+// meet at the same joint, so they are adjacent and are not checked.
+inline bool linksShareJoint(const std::array<Vec3, kJointCount + 1>& origins,
+                            std::size_t linkA, std::size_t linkB) {
+  constexpr float kZeroLengthSquared = 1.0e-8f;
+  for (std::size_t link = linkA + 1; link < linkB; ++link) {
+    const Vec3 d = subtract(origins[link + 1], origins[link]);
+    if (dot(d, d) > kZeroLengthSquared) {
+      return false;
+    }
+  }
+  return true;
+}
+
 inline bool nonAdjacentLinkDistances(const JointAngles& q,
                                      SelfCollisionDistances& distances) {
   std::array<Vec3, kJointCount + 1> frameOrigins{};
@@ -279,6 +293,10 @@ inline bool nonAdjacentLinkDistances(const JointAngles& q,
   std::size_t pairIndex = 0;
   for (std::size_t linkA = 0; linkA < kJointCount; ++linkA) {
     for (std::size_t linkB = linkA + 2; linkB < kJointCount; ++linkB) {
+      if (linksShareJoint(frameOrigins, linkA, linkB)) {
+        distances[pairIndex++] = std::numeric_limits<float>::infinity();
+        continue;
+      }
       float fractionA = 0.0f;
       float fractionB = 0.0f;
       Vec3 pointA{};
@@ -435,6 +453,9 @@ inline bool totalSelfCollisionRepulsion(const JointAngles& q,
   // Adjacent segments share a joint and are excluded from self-collision tests.
   for (std::size_t linkA = 0; linkA < kJointCount; ++linkA) {
     for (std::size_t linkB = linkA + 2; linkB < kJointCount; ++linkB) {
+      if (linksShareJoint(frameOrigins, linkA, linkB)) {
+        continue;
+      }
       float fractionA = 0.0f;
       float fractionB = 0.0f;
       Vec3 pointA{};
