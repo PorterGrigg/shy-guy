@@ -1,18 +1,18 @@
 # Teensy firmware upload workflow
 
-This document describes the repeatable process for compiling and uploading firmware from a Windows development computer. The project targets a Teensy 4.1 with PlatformIO in VS Code; the firmware project is in `firmware/` and uses board ID `teensy41`. Servo pins and calibration remain unconfigured.
+This document describes how to compile and upload the project's Teensy 4.1 firmware with PlatformIO. The main firmware project is `firmware/`, using board ID `teensy41` and the Arduino framework. Servo mapping and home pose are recorded in `firmware/src/ServoConfig.h` and `RobotConfig.h`; calibration completion is documented in [Calibration completion note](Calibration%20completion%20note.md). The user reports that the latest firmware revision succeeded; use these steps to reproduce the build or upload it to the board.
 
 ## Project setup record
 
-Fill in these items when the hardware and toolchain are chosen:
+Current project configuration:
 
 | Setting | Project value |
 | --- | --- |
 | Teensy model and revision | Teensy 4.1 |
-| Toolchain | PlatformIO in VS Code (planned) |
+| Toolchain | PlatformIO in VS Code |
 | PlatformIO board ID, if used | `teensy41` |
 | Firmware project folder | `firmware/` |
-| Upload method | PlatformIO Teensy GUI uploader, default; confirm on first upload |
+| Upload method | PlatformIO upload target |
 | USB type / serial setting | USB serial (PlatformIO default) |
 | Serial monitor baud rate | 115200 |
 | Servo model | Four Smraza SG90 9g micro servos marked S51 |
@@ -20,11 +20,10 @@ Fill in these items when the hardware and toolchain are chosen:
 | Demo button pin | D6, active-low with `INPUT_PULLUP` |
 
 The canonical pin and confirmed pulse record is [Hardware Pin Map](HARDWARE-PIN-MAP.md).
-| Tested firmware version / commit | TBD |
 
-The object position and radius are the planner's obstacle input; the goal position is the end-effector target. Four button-selected demo scenarios (Python cases 0–3) are stored in firmware. There are no onboard sensors in scope. PlatformIO documents Teensy 4.1 with board ID `teensy41`, Arduino framework, and the Teensy upload tools. Smraza lists 4.8–6.0 V operating voltage and 120° maximum angle for the SG90 S51; confirm the exact units and safe mounted range before motion. Do not copy a pin assignment, USB setting, servo pulse limit, or upload option without checking it against the selected hardware.
+The object position and radius are the planner's obstacle input; the goal position is the end-effector target. Four button-selected demo scenarios are stored in firmware. There are no onboard sensors in scope. The servo supply is external 5 V, with supply and Teensy grounds tied together. Confirm the arm is mechanically clear and secured before powering it.
 
-The demo button is D6 wired to GND when pressed; firmware configures it as `INPUT_PULLUP`, so a press reads LOW. Servo signal pins map joints 1-4 to D2-D5. The servo outputs use the PJRC `Servo` library's timed pulse interface, not `analogWrite` duty-cycle PWM. The user-provided test code confirms `attach(pin, 500, 2500)`, mapping 0° to 500 µs and 180° to 2500 µs. DH joint-angle calibration, per-joint direction, and physical home pose remain unset.
+The demo button is D6 wired to GND when pressed; firmware configures it as `INPUT_PULLUP`, so a press reads LOW. Servo signal pins map joints 1-4 to D2-D5. The servo outputs use the PJRC `Servo` library's timed pulse interface, not `analogWrite` duty-cycle PWM. The tested shaft mapping is 0° at 500 µs and 180° at 2500 µs. DH joint ranges, directions, and q=0 home pose are recorded in source from the user's reported calibration. The user reports success for the latest firmware; physical motion verification is a separate check.
 
 Pulse-endpoint discovery is not required: the user has already tested the 500 µs and 2500 µs endpoints. The separate [servo check project](../firmware/calibration/README.md) can still be used for one-joint-at-a-time direction checks; confirm each mounted joint's DH-coordinate direction and safe mechanical limits before enabling demo playback.
 

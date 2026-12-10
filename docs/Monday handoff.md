@@ -1,82 +1,42 @@
-# Monday project handoff
+# Project handoff
 
-**Last updated:** Monday, December 7, 2026  
-**Resume with:** [Monday verification checklist](Monday%20verification%20checklist.md)
+**Updated:** December 10, 2026
 
-## Current confirmed setup
+**Current result:** The user confirms the latest firmware revision succeeded and all four latest demo scenarios passed.
 
-- Board: Teensy 4.1.
-- Servo signal pins: joint 1 D2, joint 2 D3, joint 3 D4, joint 4 D5.
-- Demo button: D6 connected to GND; firmware uses `INPUT_PULLUP`, so a press reads LOW.
-- Servo pulse endpoints, confirmed using the user's test sketch: 500 µs commands 0° and 2500 µs commands 180°.
-- Servo power: separate 5 V supply with its ground tied to Teensy ground.
-- No sensors are in scope. Demo scenarios supply the goal, obstacle position, and radius.
-- Later demo motions start from the previous path's last commanded joint pose.
+## Confirmed setup
 
-The current pin and pulse record is [Hardware Pin Map](HARDWARE-PIN-MAP.md).
+- Controller: Teensy 4.1, PlatformIO board ID `teensy41`, Arduino framework.
+- Actuators: four Smraza SG90 9g micro servos marked S51.
+- Servo signals: joints 1–4 on D2–D5. Demo button: D6 to ground, active-low with `INPUT_PULLUP`.
+- Servo power: separate 5 V supply with supply ground connected to Teensy ground.
+- Tested shaft mapping: 500 µs = 0° and 2500 µs = 180°.
+- User reports calibration complete. At DH q=0, the configured shaft angles are J1 90°, J2 5°, J3 90°, and J4 155°. J1 and J4 reverse relative to increasing DH q; J2 and J3 do not. Configured q ranges are J1 −90°..90°, J2 0°..175°, J3 −90°..90°, and J4 −20°..160°.
+- Demo coordinates are compiled into four firmware scenarios; there are no onboard sensors or serial coordinate input. Later plans start from the previous successful path's last commanded pose.
 
-## Firmware and build status
+See [Hardware Pin Map](HARDWARE-PIN-MAP.md), [Calibration Completion Note](Calibration%20completion%20note.md), and [Firmware Runtime Guide](FIRMWARE-RUNTIME-GUIDE.md) for the configuration record and behavior details.
 
-- The separate `firmware/joint_angle_console/` PlatformIO project now builds successfully for Teensy 4.1. It has not been uploaded or tested on hardware yet.
+## Verification status
 
-- The main demo firmware was rebuilt successfully for Teensy 4.1 with the temporary bench override, protocol-v2 attempt telemetry, and 4 mm goal tolerance on 2026-12-07. The latest build has not yet been uploaded or evaluated on the servos.
-- `firmware/src/DemoStateMachine.h` now assigns the button to D6.
-- `firmware/src/ServoConfig.h` maps joints to D2-D5 and contains the confirmed 500/2500 µs endpoints. It currently has an explicit **temporary unassembled-servo bench override**: each bench q range is -90°..+90° (radians in code), direction is forward, the bench mapping entries are enabled, and the target q is zero. `kHomePoseConfirmed` remains false; `kBenchServoTestMode` is what temporarily permits startup. The firmware prints a bench-only warning. This profile is not calibrated for the assembled robot. Set `kBenchServoTestMode` false and replace the bench mappings with measured limits/directions/home pose before attaching links or running the robot demo.
-- `firmware/calibration/` direction-check project now builds successfully for Teensy 4.1 and generates `.pio/build/teensy41/firmware.hex`. This was a build only; it has not been uploaded or checked on hardware.
-- The separate optional `firmware/calibration_endpoint/` project previously failed because PlatformIO could not find `Servo.h`. The Servo dependency was added afterward, but that optional project has not been rebuilt.
-- The user installed the viewer dependencies into `firmware/host_viewer/.venv` and confirmed that offline replay opens and renders the sample path. `PyOpenGL` was added to `requirements.txt` after the initial missing-`OpenGL` import error.
-- The viewer already supports live `--port COMx` input. Firmware protocol v2 includes planner status and sends up to 400 sampled joint states for both converged plans and failed attempts; failed attempts display red and are not executed by servos. The planner checks the three nonzero modeled DH segments against the obstacle and begins nonadjacent-link repulsion at 48 mm with a 40 mm hard boundary. The latest Teensy build succeeded on 2026-12-07 but still needs upload and physical inspection. A `--mock-live examples/sample_path.csv --repeat` mode remains available for PC-only viewer input.
-- Nothing has been uploaded to or tested on the Teensy/robot in this work session.
+- The latest firmware revision is reported successful by the user. The December 7 build and its results refer to an older revision.
+- The user confirms all four latest demo scenarios passed. An older recorded host run predates the latest source and reached `MaxIterations` for all four cases; it is historical and superseded by the latest result.
+- The user confirmed the host viewer's offline sample replay works. Live serial viewing from the Teensy remains unverified.
+- The standalone direct-angle console and calibration sketches are separate PlatformIO projects. Uploading any of them replaces the firmware currently on the board.
 
-## Calibration status
+## Next steps
 
-Pulse endpoint discovery is complete for the project; do not spend the Monday session searching for the 0° and 180° pulse widths again.
+### Without the robot
 
-Use `firmware/joint_angle_console/` to command an angle tuple such as
-`10, 30, 90, 180`. The values are raw servo shaft angles, not DH q coordinates.
-The console starts with servo outputs detached; the first valid tuple attaches
-all four signals and commands the angles. `status` reports commanded targets,
-not measured positions. Keep the robot secured, since all four joints receive
-each tuple and a large change can move several joints at once.
+1. Preserve the successful latest firmware and four-scenario results in the submission record. If reproducing them, build from `firmware/` and run the host planner using `firmware/host_planner/build_host_planner.ps1`.
+2. If the robot/board is available, verify live serial telemetry and physical motion using the ordered [verification checklist](Monday%20verification%20checklist.md).
+3. Record any reproduction commands or hardware checks in [AI Attribution](AI-ATTRIBUTION.md).
 
-The remaining servo setup is to determine, for each mounted joint:
+### With the robot
 
-1. Its safe minimum and maximum DH q values in radians.
-2. Whether increasing DH q maps toward the servo's 0° or 180° direction.
-3. A physical home pose and its matching four-angle `kHomePose` values.
+1. Compare the configured values with the user's completed calibration record and confirm the robot is assembled in the documented q=0 home pose. Use the direct-angle console only if a physical spot-check or setup adjustment is needed.
+2. Secure the base, clear the motion area, and verify D2–D6 wiring, external 5 V servo supply, and common ground against the [pin map](HARDWARE-PIN-MAP.md).
+3. Upload the freshly built demo firmware. Start the host viewer on the Teensy's COM port, then inspect Test 0 telemetry before enabling servo power for a motion check.
+4. Stop on planner failure, unexpected movement, binding, sustained buzzing, or a reset. Continue through the remaining demos only after the preceding case completes safely.
+5. Record the board/software revision, planner results, serial/viewer behavior, and physical checks in `AI-ATTRIBUTION.md`.
 
-`firmware/calibration/` is the narrow-window direction-check sketch (1450–1550 µs). The newer `firmware/calibration_endpoint/` project is optional for manual one-joint pulse checks; endpoint finding is not required. See the respective README files before using either sketch.
-
-## First steps on Monday
-
-## Next step without the hardware
-
-Rebuild the main demo project by opening `firmware/` in VS Code/PlatformIO and
-running **Build**. Its previous successful build predates the current D2-D5
-servo mapping, D6 button assignment, and 500/2500 µs pulse configuration. This
-is a compile-only step; do not choose Upload. The direct-angle console has
-already built successfully.
-
-The next desktop-only task after the main build is to install
-`firmware/host_viewer/requirements.txt` and run the viewer with
-`--replay examples/sample_path.csv --repeat` from the host viewer directory.
-
-## First steps with the hardware
-
-1. Connect the Teensy by USB and upload the already-built angle-console firmware. Confirm no servo signal is emitted until a valid four-angle tuple is entered.
-2. Check the wiring against [Hardware Pin Map](HARDWARE-PIN-MAP.md). Secure/support the robot, use the external servo supply, and tie supply ground to Teensy ground.
-3. Use the angle console to position the unloaded servos/linkages and find a suitable home pose. Check each mounted joint's direction and safe DH q limits. Enter those values and the confirmed pulse endpoints in `firmware/src/ServoConfig.h`; set `calibrated` true only for mappings that have been checked.
-4. Record the physical home pose, then set `kHomePose` and `kHomePoseConfirmed` only when the values match the arm.
-5. Rebuild the demo firmware if configuration values changed, then upload it with servo power disconnected. Follow the remaining viewer and motion checks in the Monday verification checklist.
-
-## Files to pick up with
-
-- [Monday verification checklist](Monday%20verification%20checklist.md)
-- [Hardware pin map](HARDWARE-PIN-MAP.md)
-- [Servo configuration](../firmware/src/ServoConfig.h)
-- [Direct joint-angle console](../firmware/joint_angle_console/README.md)
-- [Calibration direction-check guide](../firmware/calibration/README.md)
-- [Optional pulse-check guide](../firmware/calibration_endpoint/README.md)
-- [Upload workflow](UPLOAD-WORKFLOW.md)
-- [Conversion stages](PYTHON-TO-TEENSY-STAGES.md)
-
+For the detailed ordered procedure, see [Monday verification checklist](Monday%20verification%20checklist.md). For build/upload details, see [Upload Workflow](UPLOAD-WORKFLOW.md).

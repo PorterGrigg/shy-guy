@@ -11,4 +11,4 @@ The software mapping was configured from the reported measurements:
 - The tested servo pulse endpoints are 500 µs at 0° and 2500 µs at 180°. Firmware caps joint 4 at 2437 µs so DH `q=0` commands approximately 155°.
 - DH joint ranges: J1 −90° to 90°; J2 0° to 175°; J3 −90° to 90°; J4 −20° to 160°.
 
-This records the user's completion confirmation. The firmware source still needs a fresh build after the latest changes before it is uploaded. Do not treat this note as evidence that a fresh build or upload has occurred.
+This records the user's calibration completion confirmation. On December 10, 2026, the user also confirmed that the latest firmware revision succeeded and all four latest demo scenarios passed. This note does not specify whether the successful firmware was uploaded to the assembled robot or whether physical motion was part of the scenario pass.

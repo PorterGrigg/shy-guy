@@ -43,11 +43,11 @@ This guide explains how the Python prototype is divided across the Teensy 4.1 fi
 
 ## Current status and limits
 
-- The host runner uses the same C++ planner and scenarios as firmware, but its generated CSV and ignored executable predate the teammate's new scenario definitions and planner fix. Rebuild the host runner and regenerate paths before inspecting those goals.
-- Servo pulse widths, joint-angle ranges, direction flags, and q=0 home pose are configured from user-reported measurements; the user reports calibration is complete. The firmware has not been rebuilt or uploaded after the teammate's branch changes.
+- The user confirms the latest firmware revision succeeded and all four latest demo scenarios passed. A previously recorded four-scenario host run predates the latest changes and reached `MaxIterations` in every case; treat that as historical and superseded by the latest result.
+- Servo pulse widths, joint-angle ranges, direction flags, and q=0 home pose are configured from user-reported measurements; the user reports calibration is complete. Live serial telemetry and physical-motion verification should be recorded separately if completed.
 - No obstacle sensors are used. Scenario coordinates are fixed in firmware; changing them currently requires editing `DemoScenarios.cpp` and uploading new firmware.
 - Python visualization, debug plotting, and NumPy/dynamic error handling are not part of the Teensy firmware.
 - The 40 mm per model unit scale follows the user's clarification and differs from the Python comment that labels DH lengths as meters.
-- The viewer protocol uses `PATH_BEGIN`, indexed `PATH_Q` rows, and `PATH_END`. Incomplete records are discarded. The viewer and telemetry have not yet been built or exercised on the target computer/board.
+- The viewer protocol uses `PATH_BEGIN`, indexed `PATH_Q` rows, and `PATH_END`. Incomplete records are discarded. The viewer dependencies are installed and offline replay has been confirmed by the user; live serial telemetry on the Teensy remains unverified.
 
 For the step-by-step runtime walkthrough, see [`FIRMWARE-RUNTIME-GUIDE.md`](FIRMWARE-RUNTIME-GUIDE.md). For stage completion and evidence, see [`PYTHON-TO-TEENSY-STAGES.md`](PYTHON-TO-TEENSY-STAGES.md). For board upload steps, see [`UPLOAD-WORKFLOW.md`](UPLOAD-WORKFLOW.md).

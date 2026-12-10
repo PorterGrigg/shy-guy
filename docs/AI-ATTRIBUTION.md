@@ -13,7 +13,7 @@ This log records AI-assisted work, meaningful project decisions, and commands us
 
 ## Command history
 
-Add entries for commands actually run. Include the exact command, purpose, and result; label example or proposed commands clearly so they are not mistaken for executed commands.
+Commands and verification outcomes are recorded with the dated work entries below. Commands shown in other project documents are usage instructions; they are not evidence that a build, upload, or hardware check has been performed.
 
 ## 2026-12-04 — Inspect Python planner and confirm inputs
 
@@ -274,3 +274,10 @@ Add entries for commands actually run. Include the exact command, purpose, and r
 - **AI assistance:** Kept the DH home angles and joint limits unchanged. Reduced joint 4's active maximum PWM endpoint from 2500 µs to 2437 µs; with the reversed mapping and existing −20° to 160° DH range, DH `q=0` rounds to 2222 µs (about 155° on the confirmed 500–2500 µs, 0–180° servo scale). Updated the calibration completion note and configuration comments.
 - **Files updated:** `firmware/src/ServoConfig.h`, `docs/Calibration completion note.md`.
 - **Review and verification:** Checked the linear mapping calculation. No firmware build, servo test, or hardware motion was performed; verify joint 4's commanded 155° pose on the unloaded servo before assembled-robot motion.
+
+## 2026-12-10 — Prepare documentation for submission
+
+- **AI assistance:** Replaced the root README template with a project overview, current status, hardware summary, repository map, build/run instructions, and documentation index. Removed the team names/roles section at the user's request. Updated the upload guide, stage tracker, runtime guide, source map, and project handoff to record the user-confirmed latest firmware success and four passing scenarios. Clarified that presentation deliverables are maintained outside this repository.
+- **Files updated:** `README.md`, `docs/UPLOAD-WORKFLOW.md`, `docs/PYTHON-TO-TEENSY-STAGES.md`, `docs/FIRMWARE-RUNTIME-GUIDE.md`, `docs/PYTHON-TO-TEENSY-FILE-MAP.md`, `docs/Monday handoff.md`, `docs/Calibration completion note.md`, `docs/AI-ATTRIBUTION.md`.
+- **Review:** Read project READMEs, current source/configuration, and submission-facing documentation; searched for unresolved placeholders and stale status claims. Per user clarification, presentation deliverables were moved outside this code repository.
+- **Verification:** The user reports the latest firmware revision succeeded and all four latest demo scenarios passed. Documentation consistency and local links were reviewed. No additional firmware build, host build, automated test, upload, or hardware motion was performed during this documentation pass.
