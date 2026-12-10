@@ -265,18 +265,33 @@ constexpr std::size_t kNonAdjacentSelfCollisionPairCount =
 using SelfCollisionDistances =
     std::array<float, kNonAdjacentSelfCollisionPairCount>;
 
-// Links separated only by a zero-length link (DH row 2 has no translation)
-// meet at the same joint, so they are adjacent and are not checked.
+constexpr float kZeroLengthSquared = 1.0e-8f;
+
+inline bool hasPhysicalCenterline(
+    const std::array<Vec3, kJointCount + 1>& origins, std::size_t link) {
+  const Vec3 direction = subtract(origins[link + 1], origins[link]);
+  return dot(direction, direction) > kZeroLengthSquared;
+}
+
+// Links separated only by zero-length DH rows meet at the same joint, so they
+// are adjacent and are not checked against each other.
 inline bool linksShareJoint(const std::array<Vec3, kJointCount + 1>& origins,
                             std::size_t linkA, std::size_t linkB) {
-  constexpr float kZeroLengthSquared = 1.0e-8f;
   for (std::size_t link = linkA + 1; link < linkB; ++link) {
-    const Vec3 d = subtract(origins[link + 1], origins[link]);
-    if (dot(d, d) > kZeroLengthSquared) {
+    if (hasPhysicalCenterline(origins, link)) {
       return false;
     }
   }
   return true;
+}
+
+inline bool shouldSkipSelfCollisionPair(
+    const std::array<Vec3, kJointCount + 1>& origins, std::size_t linkA,
+    std::size_t linkB) {
+  // A zero-length DH row has no physical link centerline to collide.
+  return !hasPhysicalCenterline(origins, linkA) ||
+         !hasPhysicalCenterline(origins, linkB) ||
+         linksShareJoint(origins, linkA, linkB);
 }
 
 inline bool nonAdjacentLinkDistances(const JointAngles& q,
@@ -293,7 +308,7 @@ inline bool nonAdjacentLinkDistances(const JointAngles& q,
   std::size_t pairIndex = 0;
   for (std::size_t linkA = 0; linkA < kJointCount; ++linkA) {
     for (std::size_t linkB = linkA + 2; linkB < kJointCount; ++linkB) {
-      if (linksShareJoint(frameOrigins, linkA, linkB)) {
+      if (shouldSkipSelfCollisionPair(frameOrigins, linkA, linkB)) {
         distances[pairIndex++] = std::numeric_limits<float>::infinity();
         continue;
       }
@@ -453,7 +468,7 @@ inline bool totalSelfCollisionRepulsion(const JointAngles& q,
   // Adjacent segments share a joint and are excluded from self-collision tests.
   for (std::size_t linkA = 0; linkA < kJointCount; ++linkA) {
     for (std::size_t linkB = linkA + 2; linkB < kJointCount; ++linkB) {
-      if (linksShareJoint(frameOrigins, linkA, linkB)) {
+      if (shouldSkipSelfCollisionPair(frameOrigins, linkA, linkB)) {
         continue;
       }
       float fractionA = 0.0f;

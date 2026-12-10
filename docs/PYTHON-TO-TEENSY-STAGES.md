@@ -51,15 +51,15 @@ The confirmed hardware is a Teensy 4.1 and four Smraza SG90 9g micro servos mark
 
 ## Stage 5 — Avoid self-collision between nonadjacent links
 
-**Work:** Detect close approaches between nonadjacent arm-link centerlines using their closest segment points. Convert the separation direction through a relative point Jacobian into joint repulsion, while excluding adjacent link pairs that meet at a joint. Begin repulsion 8 mm before the hard minimum centerline separation, set by `kLinkSelfCollisionClearanceMillimeters` in `firmware/src/robot_model.h` (currently 40 mm). Check four points along each capped joint step and backtrack at the hard boundary; allow an already-violating starting pose to move outward without worsening any violating pair. Obstacle checks sample the three nonzero modeled centerline segments (base-to-frame 1, frame 2-to-3, and frame 3-to-4); the second DH row has zero translation.
+**Work:** Detect close approaches between nonadjacent physical arm-link centerlines using their closest segment points. Skip zero-length DH rows and any candidate pair containing a zero-length link; for this table, physical links 0 and 2 meet at the same joint and only links 0 and 3 are nonadjacent. Convert the separation direction through a relative point Jacobian into joint repulsion. Begin repulsion 8 mm before the hard minimum centerline separation, set by `kLinkSelfCollisionClearanceMillimeters` in `firmware/src/robot_model.h` (currently 40 mm). Check four points along each capped joint step and backtrack at the hard boundary; allow an already-violating starting pose to move outward without worsening any violating pair. Obstacle checks sample the three nonzero modeled centerline segments (base-to-frame 1, frame 2-to-3, and frame 3-to-4); the second DH row has zero translation.
 
 **Exit criteria:** The link model includes the relevant arm geometry and clearance; tested plans do not cross or violate that clearance, and difficult or already-intersecting configurations fail or recover safely. Validate the self-collision term against representative paths before enabling hardware motion.
 
 ## Stage 6 — Add a PC-side path visualization
 
-**Work:** Adapt the supplied `VizScene` to display the four-link arm, goal, obstacle, end-effector trace, and animated planned path. The firmware emits versioned CSV path records over USB serial; the PC viewer reads and renders them.
+**Work:** Adapt the supplied `VizScene` to display the four-link arm, goal, obstacle, end-effector trace, and animated planned path. The firmware emits versioned CSV path records over USB serial; the PC viewer reads and renders them. A host-only C++ runner in `firmware/host_planner/` calls the same planner and scenario sources, writes those records to CSV, and lets the viewer show paths without a Teensy.
 
-**Exit criteria:** The viewer reproduces complete received joint paths and scenario geometry, and its displayed arm positions agree with the firmware DH model. Install dependencies and verify serial transfer and animation on the target computer.
+**Exit criteria:** The viewer reproduces complete received joint paths and scenario geometry, and its displayed arm positions agree with the firmware DH model. Build and run the host planner for all four scenarios, inspect converged and failed paths, and separately verify serial transfer on the target computer when the Teensy is available.
 
 ## Stage 7 — Bring up the servo interface independently
 
@@ -101,16 +101,16 @@ The confirmed hardware is a Teensy 4.1 and four Smraza SG90 9g micro servos mark
 
 | Stage | Status | Evidence / notes |
 | --- | --- | --- |
-| 0. Hardware and setup | In progress | Teensy 4.1 and S51 servos confirmed; four scenarios, 40 mm model unit, D6 button, D2-D5 servo signals, and 500/2500 µs endpoint pulses recorded; home pose, power, DH-angle limits, and direction mapping remain open. |
+| 0. Hardware and setup | In progress | Teensy 4.1 and S51 servos confirmed; four scenarios, 40 mm model unit, D6 button, D2-D5 servo signals, and 500/2500 µs endpoint pulses recorded. User confirmed the measured directions, DH ranges, and q=0 home pose; latest firmware still needs a build/upload check. |
 | 1. Python behavior | In progress | Planner and four-joint DH table reviewed; check the Python meter comment and obstacle-link model assumptions. |
 | 2. Architecture | In progress | Four scenario records, button FSM, joint planner, servo controller, and orchestration files are separated. |
-| 3. Logic port | In progress | Kinematics, model, and obstacle planner added; numerical comparison and build still needed. |
+| 3. Logic port | In progress | Kinematics, model, and obstacle planner added. The host runner previously ran the pre-claudbranch scenarios; all four reached MaxIterations. Rebuild and rerun against the teammate's new goals, then continue planner tuning and reference comparison. |
 | 4. DH joint limits | In progress | Planner now accepts calibrated ranges, applies a null-space limit-avoidance bias, and clamps updates; actual ranges and numerical validation remain open. |
-| 5. Self-collision avoidance | In progress | Nonadjacent link centerlines use closest-point repulsion with a centralized 40 mm clearance; numerical and hardware validation remain. |
-| 6. PC-side visualization | In progress | Host viewer includes file replay and a sample protocol record for offline preview; Python dependencies and GUI runtime are unverified, and live serial transfer still needs hardware. |
-| 7. Servo bring-up | In progress | Direction-check firmware and direct-angle console both build; neither has been uploaded or physically checked. DH ranges, directions, and home pose remain open. |
+| 5. Self-collision avoidance | In progress | Teammate's fix excludes zero-length DH links and the physically adjacent pair 0–2; only the nonadjacent physical pair 0–3 is checked for this model. Numerical and hardware validation remain. |
+| 6. PC-side visualization | In progress | Same-source host planner and viewer work, but the current generated CSV reflects the previous scenario list. Rebuild/rerun to visualize the teammate's new goals; live serial transfer still needs hardware. |
+| 7. Servo bring-up | In progress | User reports calibration is complete. Measured mapping, DH ranges, and q=0 home pose are configured. Direct-angle console and latest firmware upload/motion check remain. |
 | 8. Obstacle decisions | Not started | Object position and radius are supplied by the user. |
-| 9. Four-joint integration | In progress | Orchestration and center-to-home startup sequence are connected; calibration and home confirmation keep outputs disabled. |
+| 9. Four-joint integration | In progress | Orchestration and center-to-home startup sequence are connected; calibration and home pose are confirmed/configured. Latest firmware rebuild/upload and integrated motion check remain. |
 | 10. Timing and robustness | Not started | |
 | 11. End-to-end validation | Not started | |
 | 12. Finalize and hand off | Not started | |

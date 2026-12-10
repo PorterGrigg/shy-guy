@@ -243,3 +243,34 @@ Add entries for commands actually run. Include the exact command, purpose, and r
 - **Files updated:** `firmware/src/planner.h`, `firmware/src/robot_model.h`, `docs/FIRMWARE-RUNTIME-GUIDE.md`, `docs/PYTHON-TO-TEENSY-FILE-MAP.md`, `docs/PYTHON-TO-TEENSY-STAGES.md`.
 - **Build verification:** `C:\Users\porte\.platformio\penv\Scripts\platformio.exe run -d firmware` succeeded for Teensy 4.1 and generated `firmware/.pio/build/teensy41/firmware.hex` (FLASH code 54,872 bytes; RAM1 variables 89,760 bytes; RAM2 variables 12,416 bytes).
 - **Validation status:** No numerical path tests or robot-motion validation were performed. Upload and inspect attempted paths before enabling assembled-robot motion.
+
+## 2026-12-07 — Add host-side planner runner for offline tuning
+
+- **User request:** Run and visualize the actual firmware planner on a PC without the Teensy so planner convergence can be tuned before hardware is available.
+- **AI assistance:** Added `firmware/host_planner/main.cpp` to call the same `JointPlanner`, `planner.h`, demo scenario table, home pose, and joint limits as firmware. It writes protocol-v2 CSV records, including non-converged attempts, for the existing viewer. Added PowerShell and MSYS2 UCRT64 build scripts plus a run/view script and setup instructions.
+- **Shared configuration:** Added `firmware/src/RobotConfig.h` for the confirmed DH home pose and joint limits, and made `ServoConfig.h` use those shared ranges to prevent host/firmware limit drift. Increased the viewer's completed-record queue so one replay file can carry all four demo scenarios.
+- **Files updated:** `firmware/src/RobotConfig.h`, `firmware/src/ServoConfig.h`, `firmware/host_planner/main.cpp`, `firmware/host_planner/build_host_planner.ps1`, `firmware/host_planner/build_host_planner.sh`, `firmware/host_planner/run_and_view.ps1`, `firmware/host_planner/README.md`, `firmware/host_planner/.gitignore`, `firmware/host_viewer/path_viewer.py`, `firmware/host_viewer/README.md`, `docs/PYTHON-TO-TEENSY-STAGES.md`.
+- **Build and verification:** Installed MSYS2 UCRT64 GCC after approval. The sandbox could not start GCC's helper process, so the successful host build was run outside the sandbox using the UCRT64 login shell and project-local temporary files. The runner produced all four scenarios and wrote `firmware/host_viewer/examples/planner_paths.csv`. Each reached `MaxIterations` at 5,001 iterations; final endpoint errors were 174.115 mm, 184.842 mm, 53.561 mm, and 44.369 mm for Tests 0–3 respectively. Launched the replay viewer for the generated records. No Teensy build, upload, or hardware motion was performed.
+
+## 2026-12-08 — Integrate teammate's planner and demo updates
+
+- **Human input:** The user asked to inspect and integrate the remote `claudbranch`, which contained bug fixes and new demo goals.
+- **Branch changes reviewed:** Fast-forwarded local `main` to `origin/claudbranch` at `74f7ecf`. Integrated new demo coordinates, smoothstep startup easing, trapezoidal path playback, and an initial zero-length DH-row self-collision exclusion.
+- **AI review correction:** The branch excluded pairs separated by a zero-length DH row but still counted pairs where a candidate link itself had zero length. Updated `planner.h` to skip any self-collision pair containing a degenerate centerline, leaving only physical nonadjacent links 0 and 3 for this DH table. Confirmed `main.cpp` uses `playPath` with default parameters and found no other call sites.
+- **Documentation:** Updated the runtime guide, file map, stage tracking, and this attribution log. The generated viewer CSV and ignored host executable still reflect the earlier goals and planner; regenerate after rebuilding the host runner.
+- **Build status:** No firmware or host build was run after this integration. No tests, Teensy upload, or hardware motion were performed.
+
+## 2026-12-08 — Match viewer animation to servo playback
+
+- **User request:** Speed up the visualization to match the robot, which completes its motion in about 3 seconds.
+- **AI assistance:** Changed the viewer's default animation from a fixed delay per waypoint to a 60 FPS elapsed-time animation that mirrors the firmware's trapezoidal joint-space profile (0.785 rad/s maximum joint speed and 1.571 rad/s² acceleration). Kept `--frame-delay` as an optional legacy override and updated the viewer instructions.
+- **Files updated:** `firmware/host_viewer/path_viewer.py`, `firmware/host_viewer/README.md`.
+- **Review and verification:** Compared the viewer's path-length metric, triangular/trapezoidal timing, and interpolation against `ServoController::playPath()`. No viewer run, tests, firmware/host build, Teensy upload, or hardware motion was performed.
+- **Commands run:** PowerShell `Get-Content` and `Select-String` to inspect the firmware playback implementation and viewer documentation; `rg -n` to locate the affected documentation entries; `git status --short` to inspect the workspace state.
+
+## 2026-12-08 — Set joint 4 home shaft angle to 155 degrees
+
+- **User decision:** Set joint 4's servo shaft angle at the DH home pose to 155° instead of 160°.
+- **AI assistance:** Kept the DH home angles and joint limits unchanged. Reduced joint 4's active maximum PWM endpoint from 2500 µs to 2437 µs; with the reversed mapping and existing −20° to 160° DH range, DH `q=0` rounds to 2222 µs (about 155° on the confirmed 500–2500 µs, 0–180° servo scale). Updated the calibration completion note and configuration comments.
+- **Files updated:** `firmware/src/ServoConfig.h`, `docs/Calibration completion note.md`.
+- **Review and verification:** Checked the linear mapping calculation. No firmware build, servo test, or hardware motion was performed; verify joint 4's commanded 155° pose on the unloaded servo before assembled-robot motion.

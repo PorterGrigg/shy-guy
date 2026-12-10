@@ -14,15 +14,17 @@ namespace {
 // balls standing at once.
 // Format: name, configured, goal (x, y, z) mm, obstacle center (x, y, z) mm,
 // obstacle radius mm.
+const float foamBall = 47.0; //cm
+
 const DemoScenario kScenarios[kDemoScenarioCount] = {
     {"Test 0", true, {-175.0f, 35.0f, 295.0f},
-     {-125.0f, 200.0f, 145.0f}, 35.0f},
+     {-110.0f, 150.0f, 145.0f}, foamBall},
     {"Test 1", true, {215.0f, 60.0f, 105.0f},
-     {5.0f, 225.0f, 195.0f}, 45.0f},
+     {5.0f, 150.0f, 150.0f}, foamBall},
     {"Test 2", true, {-205.0f, 35.0f, 200.0f},
-     {-5.0f, 235.0f, 145.0f}, 45.0f},
+     {-5.0f, 160.0f, 145.0f}, foamBall},
     {"Test 3", true, {180.0f, 70.0f, 105.0f},
-     {10.0f, 245.0f, 130.0f}, 45.0f},
+     {60.0f, 130.0f, 130.0f}, foamBall},
 };
 
 }  // namespace

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import bisect
 import importlib.util
 import math
 from pathlib import Path
@@ -33,6 +34,12 @@ PLANNER_STATUS_NAMES = {
     6: "SelfCollisionUnresolved",
     7: "ObstacleCoincidence",
 }
+
+# Mirror ServoController.h so the viewer uses the same joint-space velocity
+# profile as firmware. The robot's measured demo moves take about 3 seconds.
+FIRMWARE_MAX_JOINT_SPEED_RAD_S = 0.785
+FIRMWARE_MAX_JOINT_ACCEL_RAD_S2 = 1.571
+ANIMATION_FPS = 60
 
 
 class DHArm:
@@ -203,7 +210,83 @@ def decode_path_stream(port: Any, completed: queue.Queue) -> None:
             print(f"Ignored malformed path telemetry: {error}")
 
 
-def show_path(scene, arm: DHArm, path_line, packet: dict[str, Any], delay: float):
+def joint_distance(q_a: tuple[float, ...], q_b: tuple[float, ...]) -> float:
+    return max(abs(b - a) for a, b in zip(q_a, q_b))
+
+
+def playback_profile(waypoints: list[tuple[float, ...]]):
+    """Return cumulative path length and timing values matching firmware."""
+    cumulative = [0.0]
+    for previous, current in zip(waypoints, waypoints[1:]):
+        cumulative.append(cumulative[-1] + joint_distance(previous, current))
+    total_length = cumulative[-1]
+    if total_length <= 1.0e-6:
+        return cumulative, total_length, 0.0, 0.0, 0.0, 0.0, 0.0
+
+    peak_speed = FIRMWARE_MAX_JOINT_SPEED_RAD_S
+    accel_time = peak_speed / FIRMWARE_MAX_JOINT_ACCEL_RAD_S2
+    accel_length = 0.5 * FIRMWARE_MAX_JOINT_ACCEL_RAD_S2 * accel_time**2
+    if 2.0 * accel_length > total_length:
+        peak_speed = math.sqrt(total_length * FIRMWARE_MAX_JOINT_ACCEL_RAD_S2)
+        accel_time = peak_speed / FIRMWARE_MAX_JOINT_ACCEL_RAD_S2
+        accel_length = 0.5 * total_length
+    cruise_time = (total_length - 2.0 * accel_length) / peak_speed
+    total_time = 2.0 * accel_time + cruise_time
+    return (
+        cumulative,
+        total_length,
+        peak_speed,
+        accel_time,
+        accel_length,
+        cruise_time,
+        total_time,
+    )
+
+
+def path_length_at_time(
+    elapsed: float,
+    total_length: float,
+    peak_speed: float,
+    accel_time: float,
+    accel_length: float,
+    cruise_time: float,
+    total_time: float,
+) -> float:
+    if elapsed <= 0.0:
+        return 0.0
+    if elapsed >= total_time:
+        return total_length
+    if elapsed < accel_time:
+        return 0.5 * FIRMWARE_MAX_JOINT_ACCEL_RAD_S2 * elapsed**2
+    if elapsed < accel_time + cruise_time:
+        return accel_length + peak_speed * (elapsed - accel_time)
+    remaining = total_time - elapsed
+    return total_length - 0.5 * FIRMWARE_MAX_JOINT_ACCEL_RAD_S2 * remaining**2
+
+
+def pose_at_path_length(
+    waypoints: list[tuple[float, ...]], cumulative: list[float], distance: float
+) -> tuple[float, ...]:
+    if len(waypoints) == 1:
+        return waypoints[0]
+    segment = min(len(waypoints) - 2, max(0, bisect.bisect_right(cumulative, distance) - 1))
+    segment_length = cumulative[segment + 1] - cumulative[segment]
+    if segment_length <= 1.0e-9:
+        return waypoints[segment + 1]
+    fraction = min(1.0, max(0.0, (distance - cumulative[segment]) / segment_length))
+    return tuple(
+        start + fraction * (end - start)
+        for start, end in zip(waypoints[segment], waypoints[segment + 1])
+    )
+
+
+def show_path(
+    scene,
+    arm: DHArm,
+    path_line,
+    packet: dict[str, Any],
+    frame_delay: float | None,
+):
     if scene.markers:
         scene.remove_marker()
     if scene.obstacles:
@@ -218,6 +301,10 @@ def show_path(scene, arm: DHArm, path_line, packet: dict[str, Any], delay: float
     scene.add_obstacle(obstacle, rad=radius)
 
     waypoints = packet["waypoints"]
+    if not waypoints:
+        print(f"Test {packet['scenario']} has no joint waypoints to animate.")
+        return None
+
     endpoint_path = np.asarray([arm.fk(q)[:3, 3] for q in waypoints])
     converged = packet.get("status", 1) == 1
     path_line = gl.GLLinePlotItem(
@@ -232,16 +319,60 @@ def show_path(scene, arm: DHArm, path_line, packet: dict[str, Any], delay: float
     status = packet.get("status", 1)
     status_name = PLANNER_STATUS_NAMES.get(status, f"Unknown({status})")
     kind = "planned path" if converged else "attempted path (not converged; servos not commanded)"
+    (
+        cumulative,
+        total_length,
+        peak_speed,
+        accel_time,
+        accel_length,
+        cruise_time,
+        total_time,
+    ) = playback_profile(waypoints)
+    estimated_duration = (
+        frame_delay * max(0, len(waypoints) - 1)
+        if frame_delay is not None
+        else total_time
+    )
     print(
         f"Displaying Test {packet['scenario']} {kind}: {len(waypoints)} "
         f"waypoints; planner status={status_name}; goal={packet['goal_mm']} mm, "
-        f"obstacle={packet['obstacle_mm']} mm, radius={packet['radius_mm']} mm"
+        f"obstacle={packet['obstacle_mm']} mm, radius={packet['radius_mm']} mm; "
+        f"animation duration={estimated_duration:.2f} s"
     )
-    for q in waypoints:
-        if not scene.window.isVisible():
-            break
-        scene.update(qs=q)
-        time.sleep(delay)
+
+    if frame_delay is not None:
+        for q in waypoints:
+            if not scene.window.isVisible():
+                break
+            scene.update(qs=q)
+            scene.app.processEvents()
+            time.sleep(frame_delay)
+    elif total_time <= 1.0e-6:
+        scene.update(qs=waypoints[-1])
+        scene.app.processEvents()
+    else:
+        started = time.monotonic()
+        frame = 0
+        while scene.window.isVisible():
+            elapsed = min(total_time, time.monotonic() - started)
+            distance = path_length_at_time(
+                elapsed,
+                total_length,
+                peak_speed,
+                accel_time,
+                accel_length,
+                cruise_time,
+                total_time,
+            )
+            scene.update(qs=pose_at_path_length(waypoints, cumulative, distance))
+            scene.app.processEvents()
+            if elapsed >= total_time:
+                break
+            frame += 1
+            next_frame = started + frame / ANIMATION_FPS
+            remaining = next_frame - time.monotonic()
+            if remaining > 0.0:
+                time.sleep(remaining)
     return path_line
 
 
@@ -280,11 +411,11 @@ def main() -> int:
     parser.add_argument(
         "--frame-delay",
         type=float,
-        default=0.01,
-        help="Seconds between displayed joint states (default: 0.01)",
+        default=None,
+        help="Optional legacy fixed delay per waypoint; by default match the firmware motion profile",
     )
     args = parser.parse_args()
-    if args.frame_delay < 0.0:
+    if args.frame_delay is not None and args.frame_delay < 0.0:
         parser.error("--frame-delay must be nonnegative")
     if args.replay_interval < 0.0:
         parser.error("--replay-interval must be nonnegative")
@@ -315,7 +446,9 @@ def main() -> int:
     scene = VizScene()
     scene.add_arm(arm, q=np.zeros(arm.n), draw_frames=True)
 
-    completed: queue.Queue = queue.Queue(maxsize=2)
+    # A host-generated file can contain all four scenarios at once. Keep enough
+    # parsed records queued to avoid dropping early scenarios during file replay.
+    completed: queue.Queue = queue.Queue(maxsize=16)
     reader = threading.Thread(
         target=decode_path_stream, args=(stream, completed), daemon=True
     )
